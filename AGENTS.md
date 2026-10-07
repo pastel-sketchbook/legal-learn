@@ -55,7 +55,10 @@ src/
 
 ## Training Design
 
-- Backend: Burn `ndarray` today; keep code portable for later backend upgrades.
+- Backend: burn 0.22 with `wgpu` (Metal on macOS); devices selected at runtime
+  via `Device::wgpu(..)`, autodiff via `device.autodiff()` — no more `B: Backend`
+  generics. Legacy burn 0.21 `.mpk` checkpoints must be migrated to
+  safetensors via `tools/migrate-mpk` before the 0.22 binary can load them.
 - Tokenizer: train or reuse a local BPE tokenizer saved under the checkpoint
   output directory.
 - Model: small transformer encoder with mean pooling and L2-normalized output.

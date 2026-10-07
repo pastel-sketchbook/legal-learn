@@ -1,24 +1,19 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use burn::backend::Autodiff;
 use burn::data::dataloader::DataLoaderBuilder;
 use burn::optim::AdamConfig;
 use burn::optim::lr_scheduler::composed::{ComposedLrSchedulerConfig, SchedulerReduction};
 use burn::optim::lr_scheduler::cosine::CosineAnnealingLrSchedulerConfig;
 use burn::optim::lr_scheduler::linear::LinearLrSchedulerConfig;
 use burn::prelude::*;
-use burn::record::{CompactRecorder, Recorder};
 use burn::train::{Learner, SupervisedTraining};
 
 use crate::data;
 use crate::dataset::{PairBatcher, PairDataset};
+use crate::inference;
 use crate::model::EmbeddingModelConfig;
 use crate::tokenize::{self, MAX_SEQ_LEN, VOCAB_SIZE};
-
-/// Default backend for training (wgpu = Metal on macOS).
-type TrainBackend = Autodiff<burn::backend::Wgpu>;
-type InnerBackend = burn::backend::Wgpu;
 
 /// Training run configuration.
 pub struct TrainConfig {
@@ -45,7 +40,11 @@ pub fn run(cfg: &TrainConfig) -> Result<()> {
         warmup_steps,
     } = cfg;
     let (epochs, batch_size, lr, warmup_steps) = (*epochs, *batch_size, *lr, *warmup_steps);
-    let device = Device::<InnerBackend>::default();
+
+    // Compute device: wgpu (Metal on macOS). Training parameters must live on
+    // an autodiff-enabled device handle; inference and export use the plain one.
+    let device = Device::wgpu(DeviceKind::DefaultDevice);
+    let train_device = device.clone().autodiff();
 
     // 1. Tokenizer
     let tokenizer_path = format!("{output_dir}/tokenizer.json");
@@ -72,14 +71,16 @@ pub fn run(cfg: &TrainConfig) -> Result<()> {
     // 4. Dataloaders
     let batcher = PairBatcher::new();
 
-    let dataloader_train = DataLoaderBuilder::<TrainBackend, _, _>::new(batcher.clone())
+    let dataloader_train = DataLoaderBuilder::new(batcher.clone())
         .batch_size(batch_size)
         .shuffle(42)
         .num_workers(4)
+        .set_device(train_device.clone())
         .build(train_dataset);
 
-    let dataloader_valid = DataLoaderBuilder::<InnerBackend, _, _>::new(batcher)
+    let dataloader_valid = DataLoaderBuilder::new(batcher)
         .batch_size(batch_size)
+        .set_device(device.clone())
         .build(valid_dataset);
 
     // 5. Model
@@ -105,7 +106,7 @@ pub fn run(cfg: &TrainConfig) -> Result<()> {
             dropout: 0.1,
         }
     };
-    let model = config.init::<TrainBackend>(&device);
+    let model = config.init(&train_device);
 
     // 6. Optimizer + LR scheduler
     let optim = AdamConfig::new().init();
@@ -142,16 +143,23 @@ pub fn run(cfg: &TrainConfig) -> Result<()> {
 
     // 8. Supervised training
     let result = SupervisedTraining::new(output_dir, dataloader_train, dataloader_valid)
-        .with_file_checkpointer(CompactRecorder::new())
+        .with_default_checkpointers()
         .num_epochs(epochs)
         .summary()
         .launch(learner);
+
+    if let Some(error) = &result.error {
+        anyhow::bail!("training stopped early: {error}");
+    }
+    if result.interrupted.is_some() {
+        tracing::warn!("training was interrupted before its final epoch");
+    }
 
     // 9. Save final model
     let trained_model = result.model;
     let final_path = format!("{output_dir}/model_final");
     trained_model
-        .save_file(&final_path, &CompactRecorder::new())
+        .save_file(&final_path)
         .map_err(|e| anyhow::anyhow!("saving model: {e}"))?;
 
     tracing::info!(path = %final_path, "training complete, model saved");
@@ -160,53 +168,13 @@ pub fn run(cfg: &TrainConfig) -> Result<()> {
 
 /// Export embeddings from a trained checkpoint back into data.db.
 pub fn export(db_path: &str, checkpoint_dir: &str, small: bool) -> Result<()> {
-    let device = Device::<InnerBackend>::default();
-
-    // Load tokenizer
-    let tokenizer_path = format!("{checkpoint_dir}/tokenizer.json");
-    let tokenizer = tokenize::load_tokenizer(&tokenizer_path)?;
-
-    // Load model
-    let config = if small {
-        EmbeddingModelConfig {
-            vocab_size: VOCAB_SIZE,
-            max_seq_len: MAX_SEQ_LEN,
-            d_model: 128,
-            n_layers: 2,
-            n_heads: 4,
-            d_ff: 512,
-            dropout: 0.1,
-        }
-    } else {
-        EmbeddingModelConfig {
-            vocab_size: VOCAB_SIZE,
-            max_seq_len: MAX_SEQ_LEN,
-            d_model: 384,
-            n_layers: 6,
-            n_heads: 6,
-            d_ff: 1536,
-            dropout: 0.1,
-        }
-    };
-    let model: crate::model::EmbeddingModel<InnerBackend> = config.init(&device);
-
-    // Try model_final first, then model_distilled
-    let model_path = {
-        let final_path = format!("{checkpoint_dir}/model_final");
-        let distilled_path = format!("{checkpoint_dir}/model_distilled");
-        if std::path::Path::new(&format!("{final_path}.mpk")).exists()
-            || std::path::Path::new(&format!("{final_path}.mpk.gz")).exists()
-        {
-            final_path
-        } else {
-            distilled_path
-        }
-    };
-    tracing::info!(path = %model_path, "loading model checkpoint");
-    let record = CompactRecorder::new()
-        .load(model_path.into(), &device)
-        .map_err(|e| anyhow::anyhow!("loading model: {e}"))?;
-    let model = model.load_record(record);
+    // Model + tokenizer load (including legacy checkpoint migration) is
+    // centralized in inference::load_model so export, eval and embed always
+    // read the same weights from the same directory.
+    let loaded = inference::load_model(checkpoint_dir, small)?;
+    let model = loaded.model;
+    let tokenizer = loaded.tokenizer;
+    let device = Device::wgpu(DeviceKind::DefaultDevice);
 
     // Load sqlite-vec extension for vec0 virtual table support
     // SAFETY: sqlite3_vec_init has the correct signature for sqlite3_auto_extension.
@@ -222,19 +190,27 @@ pub fn export(db_path: &str, checkpoint_dir: &str, small: bool) -> Result<()> {
     let conn = rusqlite::Connection::open(db_path)
         .with_context(|| format!("opening database for export: {db_path}"))?;
 
-    // Iterate all documents and compute embeddings
+    // Iterate all documents; embed the curated snippet rather than the raw
+    // document. Whole-document vectors live far from query/snippet vectors
+    // (measured centered cosine 0.0986 vs question on this corpus), and for
+    // precedents the snippet IS the 판결요지 — the exact text distribution
+    // distillation trains the student on.
     let mut stmt = conn.prepare(
-        "SELECT d.hash, c.doc FROM content c
+        "SELECT d.hash, d.collection, c.doc FROM content c
      JOIN documents d ON d.hash = c.hash
      WHERE d.active = 1",
     )?;
 
-    let rows: Vec<(String, String)> = stmt
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+    let rows: Vec<(String, String, String)> = stmt
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
         .filter_map(Result::ok)
         .collect();
 
-    tracing::info!(documents = rows.len(), "computing embeddings");
+    tracing::info!(
+        documents = rows.len(),
+        text = "snippet",
+        "computing embeddings"
+    );
 
     let model_name = "legal-learn-v1";
     let now = chrono::Utc::now().to_rfc3339();
@@ -263,33 +239,37 @@ pub fn export(db_path: &str, checkpoint_dir: &str, small: bool) -> Result<()> {
         let chunk = &rows[chunk_start..chunk_end];
         let actual_batch = chunk.len();
 
-        // Tokenize batch
+        // Tokenize batch — the snippet, not the raw document
         let mut all_ids: Vec<i64> = Vec::with_capacity(actual_batch * MAX_SEQ_LEN);
         let mut all_mask: Vec<bool> = Vec::with_capacity(actual_batch * MAX_SEQ_LEN);
-        for (_hash, doc) in chunk {
-            let (ids, mask) = tokenize::encode(&tokenizer, doc);
+        for (_hash, collection, doc) in chunk {
+            let snippet = data::snippet_of(collection, doc);
+            let (ids, mask) = tokenize::encode(&tokenizer, &snippet);
             all_ids.extend(ids.iter().map(|&v| v as i64));
             all_mask.extend_from_slice(&mask);
         }
 
-        let ids_tensor = Tensor::<InnerBackend, 2, Int>::from_data(
+        let ids_tensor = Tensor::<2, Int>::from_data(
             TensorData::new(all_ids, [actual_batch, MAX_SEQ_LEN]),
             &device,
         );
-        let mask_tensor = Tensor::<InnerBackend, 2, Bool>::from_data(
+        let mask_tensor = Tensor::<2, Bool>::from_data(
             TensorData::new(all_mask, [actual_batch, MAX_SEQ_LEN]),
             &device,
         );
 
-        // Forward pass for entire batch → [batch, d_model]
+        // Forward pass for entire batch → [batch, EMBED_DIM]
         let embeddings = model.forward(ids_tensor, mask_tensor);
         let emb_data: Vec<f32> = embeddings
             .into_data()
-            .to_vec()
+            .try_to_vec::<f32>()
             .context("extracting embedding tensor data")?;
 
-        let d_model = if small { 128 } else { 384 };
-        for (j, (hash, _doc)) in chunk.iter().enumerate() {
+        // The model always projects to EMBED_DIM (384) regardless of `small` —
+        // `small` only shrinks the encoder width, not the output. The vec0 index
+        // (content_vectors_idx) is fixed at 384 dims, so slice at EMBED_DIM.
+        let d_model = crate::model::EMBED_DIM;
+        for (j, (hash, _collection, _doc)) in chunk.iter().enumerate() {
             let emb = &emb_data[j * d_model..(j + 1) * d_model];
             let emb_json = serde_json::to_string(emb)?;
 

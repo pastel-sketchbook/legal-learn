@@ -1,4 +1,5 @@
 /target
+/tools/migrate-mpk/target
 *.swp
 *.swo
 .DS_Store

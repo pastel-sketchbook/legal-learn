@@ -78,9 +78,21 @@ This gives us the knowledge of a 300M+ parameter model distilled into our
 lightweight 6-layer transformer, without needing to load external weights
 into Burn.
 
-**Teacher choice:** EmbeddingGemma-300M Q4 — purpose-built embedding model,
-768-dim output, 277MB GGUF, runs in <2s on M1. Teacher embeddings are
-truncated from 768→384 for the student target.
+**Teacher choice:** EmbeddingGemma 2 Q8_0 — purpose-built embedding model,
+768-dim output, 310MB text-backbone GGUF, runs in ~3s on M1. Teacher
+embeddings are truncated from 768→384 for the student target.
+
+**Runtime constraint:** EmbeddingGemma 2 uses the `gemma-embedding2` GGUF
+architecture, supported only in llama.cpp master (not in the 0.5.0 or 0.6.0
+releases — they fail with `unknown model architecture: 'gemma-embedding2'`).
+`--llama-embedding-bin` lets a master build be used without replacing the
+system-wide `llama-embedding`.
+
+**Prompt format:** v2 is trained with task instruction prefixes. We apply
+`task: search result | query: ` to both sides of each pair. Measured on Korean
+legal pairs, this separated on-topic from off-topic better (margin +0.326)
+than no prefix (+0.304) or `task: sentence similarity` (+0.181, which inflates
+negatives along with positives).
 
 **Operational constraints:**
 - Texts are truncated to 512 characters before sending to `llama-embedding`

@@ -13,7 +13,9 @@
 mod data;
 mod dataset;
 mod distill;
+mod embed;
 mod eval;
+mod inference;
 mod loss;
 mod model;
 mod tokenize;
@@ -110,6 +112,11 @@ enum Command {
         #[arg(long)]
         model: Option<String>,
 
+        /// llama-embedding executable (must be a build with gemma-embedding2 support,
+        /// i.e. llama.cpp master)
+        #[arg(long, default_value = distill::DEFAULT_LLAMA_EMBEDDING_BIN)]
+        llama_embedding_bin: String,
+
         /// Batch size for llama-embedding calls
         #[arg(long, default_value_t = 8)]
         batch_size: usize,
@@ -148,6 +155,45 @@ enum Command {
         /// Use a small model
         #[arg(long)]
         small: bool,
+
+        /// Weight of the contrastive InfoNCE term over training pairs
+        /// (0 = MSE-only distillation, which collapses the space)
+        #[arg(long, default_value_t = 1.0)]
+        contrastive_weight: f64,
+    },
+
+    /// Embed queries as JSONL on stdin ("{\"text\": …}") to JSONL on stdout
+    Embed {
+        /// Checkpoint directory to load model and tokenizer from
+        #[arg(long, default_value = "checkpoints")]
+        checkpoint: String,
+
+        /// Use small model config (must match training)
+        #[arg(long)]
+        small: bool,
+
+        /// Queries per GPU batch
+        #[arg(long, default_value_t = 8)]
+        batch_size: usize,
+    },
+
+    /// Export the corpus and its stored embeddings as JSONL for downstream search
+    ExportJsonl {
+        /// Path to .qmd/data.db
+        #[arg(long, default_value = "../legal-ko/.qmd/data.db")]
+        db: String,
+
+        /// Output JSONL file
+        #[arg(long, default_value = "legal-corpus.jsonl")]
+        out: String,
+
+        /// Only export vectors stored under this model name
+        #[arg(long, default_value = "legal-learn-v1")]
+        model: String,
+
+        /// Limit the number of records written
+        #[arg(long)]
+        limit: Option<usize>,
     },
 
     /// Evaluate retrieval quality (MRR, recall@k) on held-out pairs
@@ -171,7 +217,12 @@ enum Command {
 }
 
 fn main() -> Result<()> {
+    // Logs go to stderr, never stdout: the `embed` subcommand's stdout is a
+    // JSONL protocol that a consumer parses, and a tracing line landing in
+    // it would corrupt every record after the first. stderr is also where
+    // logs belong for every other subcommand, whose stdout may be piped.
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(EnvFilter::from_default_env())
         .init();
 
@@ -224,15 +275,22 @@ fn main() -> Result<()> {
             db,
             output,
             model,
+            llama_embedding_bin,
             batch_size,
             limit,
         } => {
             let model_path = model.unwrap_or_else(distill::default_teacher_model);
-            tracing::info!(db = %db, model = %model_path, "generating teacher embeddings");
+            tracing::info!(
+                db = %db,
+                model = %model_path,
+                bin = %llama_embedding_bin,
+                "generating teacher embeddings"
+            );
             distill::generate_teachers(&distill::TeacherConfig {
                 db_path: db,
                 output_path: output,
                 model_path,
+                bin: llama_embedding_bin,
                 batch_size,
                 limit,
             })?;
@@ -245,8 +303,14 @@ fn main() -> Result<()> {
             batch_size,
             lr,
             small,
+            contrastive_weight,
         } => {
-            tracing::info!(teacher = %teacher, epochs, "starting distillation training");
+            tracing::info!(
+                teacher = %teacher,
+                epochs,
+                contrastive_weight,
+                "starting distillation training"
+            );
             distill::train_distill(&distill::DistillTrainConfig {
                 db_path: db,
                 teacher_path: teacher,
@@ -255,7 +319,26 @@ fn main() -> Result<()> {
                 batch_size,
                 lr,
                 small,
+                contrastive_weight,
             })?;
+        }
+        Command::ExportJsonl {
+            db,
+            out,
+            model,
+            limit,
+        } => {
+            tracing::info!(db = %db, out = %out, model = %model, limit, "exporting passages as JSONL");
+            let written = data::export_jsonl(&db, &out, &model, limit)?;
+            println!("wrote {written} passages to {out}");
+        }
+        Command::Embed {
+            checkpoint,
+            small,
+            batch_size,
+        } => {
+            tracing::info!(checkpoint = %checkpoint, small, batch_size, "embedding stdin queries");
+            embed::run(&checkpoint, small, batch_size)?;
         }
         Command::Eval {
             db,

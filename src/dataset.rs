@@ -27,11 +27,14 @@ impl PairDataset {
 }
 
 impl Dataset<TokenizedPair> for PairDataset {
-    fn get(&self, index: usize) -> Option<TokenizedPair> {
-        let pair = self.pairs.get(index)?;
+    fn get(&self, index: usize) -> Result<TokenizedPair, burn_dataset::DatasetError> {
+        // Indexing is the caller's contract: the dataloader only requests
+        // indexes within len(), and the trait documents out-of-bounds access
+        // as a panic rather than an error.
+        let pair = self.pairs.get(index).expect("dataset index within len");
         let (anchor_ids, anchor_mask) = tokenize::encode(&self.tokenizer, &pair.anchor);
         let (positive_ids, positive_mask) = tokenize::encode(&self.tokenizer, &pair.positive);
-        Some(TokenizedPair {
+        Ok(TokenizedPair {
             anchor_ids,
             anchor_mask,
             positive_ids,
@@ -46,15 +49,15 @@ impl Dataset<TokenizedPair> for PairDataset {
 
 /// The batched tensor input to the model.
 #[derive(Debug, Clone)]
-pub struct TrainingBatch<B: Backend> {
+pub struct TrainingBatch {
     /// Anchor token IDs: [batch, seq_len]
-    pub anchor_ids: Tensor<B, 2, Int>,
+    pub anchor_ids: Tensor<2, Int>,
     /// Anchor attention mask: [batch, seq_len]
-    pub anchor_mask: Tensor<B, 2, Bool>,
+    pub anchor_mask: Tensor<2, Bool>,
     /// Positive token IDs: [batch, seq_len]
-    pub positive_ids: Tensor<B, 2, Int>,
+    pub positive_ids: Tensor<2, Int>,
     /// Positive attention mask: [batch, seq_len]
-    pub positive_mask: Tensor<B, 2, Bool>,
+    pub positive_mask: Tensor<2, Bool>,
 }
 
 /// Batcher that collates TokenizedPairs into tensor batches.
@@ -67,8 +70,8 @@ impl PairBatcher {
     }
 }
 
-impl<B: Backend> Batcher<B, TokenizedPair, TrainingBatch<B>> for PairBatcher {
-    fn batch(&self, items: Vec<TokenizedPair>, device: &B::Device) -> TrainingBatch<B> {
+impl Batcher<TokenizedPair, TrainingBatch> for PairBatcher {
+    fn batch(&self, items: Vec<TokenizedPair>, device: &Device) -> TrainingBatch {
         let batch_size = items.len();
         let seq_len = MAX_SEQ_LEN;
 
@@ -84,27 +87,25 @@ impl<B: Backend> Batcher<B, TokenizedPair, TrainingBatch<B>> for PairBatcher {
             positive_mask_flat.extend(item.positive_mask.iter().copied());
         }
 
-        let anchor_ids = Tensor::<B, 1, Int>::from_data(
+        let anchor_ids = Tensor::<1, Int>::from_data(
             TensorData::new(anchor_ids_flat, [batch_size * seq_len]),
             device,
         )
         .reshape([batch_size, seq_len]);
 
         let anchor_mask =
-            Tensor::<B, 1, Bool>::from_data(TensorData::from(anchor_mask_flat.as_slice()), device)
+            Tensor::<1, Bool>::from_data(TensorData::from(anchor_mask_flat.as_slice()), device)
                 .reshape([batch_size, seq_len]);
 
-        let positive_ids = Tensor::<B, 1, Int>::from_data(
+        let positive_ids = Tensor::<1, Int>::from_data(
             TensorData::new(positive_ids_flat, [batch_size * seq_len]),
             device,
         )
         .reshape([batch_size, seq_len]);
 
-        let positive_mask = Tensor::<B, 1, Bool>::from_data(
-            TensorData::from(positive_mask_flat.as_slice()),
-            device,
-        )
-        .reshape([batch_size, seq_len]);
+        let positive_mask =
+            Tensor::<1, Bool>::from_data(TensorData::from(positive_mask_flat.as_slice()), device)
+                .reshape([batch_size, seq_len]);
 
         TrainingBatch {
             anchor_ids,

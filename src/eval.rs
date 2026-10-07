@@ -1,60 +1,16 @@
-use anyhow::{Context, Result};
-use burn::prelude::*;
-use burn::record::{CompactRecorder, Recorder};
+use anyhow::{Result, ensure};
+
+// `ensure` is used unqualified below; the macro is imported rather than
+// written as anyhow::ensure! so the failure-path reads like a statement.
 
 use crate::data;
-use crate::model::EmbeddingModelConfig;
-use crate::tokenize::{self, MAX_SEQ_LEN, VOCAB_SIZE};
-
-type B = burn::backend::Wgpu;
+use crate::inference;
 
 /// Evaluate retrieval quality using held-out text pairs.
 /// Reports MRR and recall@1/5/10.
 pub fn evaluate(db_path: &str, checkpoint_dir: &str, small: bool, n: usize) -> Result<()> {
-    let device = Device::<B>::default();
-
     // Load tokenizer and model
-    let tokenizer_path = format!("{checkpoint_dir}/tokenizer.json");
-    let tokenizer = tokenize::load_tokenizer(&tokenizer_path)?;
-
-    let config = if small {
-        EmbeddingModelConfig {
-            vocab_size: VOCAB_SIZE,
-            max_seq_len: MAX_SEQ_LEN,
-            d_model: 128,
-            n_layers: 2,
-            n_heads: 4,
-            d_ff: 512,
-            dropout: 0.1,
-        }
-    } else {
-        EmbeddingModelConfig {
-            vocab_size: VOCAB_SIZE,
-            max_seq_len: MAX_SEQ_LEN,
-            d_model: 384,
-            n_layers: 6,
-            n_heads: 6,
-            d_ff: 1536,
-            dropout: 0.1,
-        }
-    };
-    let model: crate::model::EmbeddingModel<B> = config.init(&device);
-
-    let model_path = {
-        let final_path = format!("{checkpoint_dir}/model_final");
-        let distilled_path = format!("{checkpoint_dir}/model_distilled");
-        if std::path::Path::new(&format!("{final_path}.mpk")).exists()
-            || std::path::Path::new(&format!("{final_path}.mpk.gz")).exists()
-        {
-            final_path
-        } else {
-            distilled_path
-        }
-    };
-    let record = CompactRecorder::new()
-        .load(model_path.into(), &device)
-        .map_err(|e| anyhow::anyhow!("loading model: {e}"))?;
-    let model = model.load_record(record);
+    let loaded = inference::load_model(checkpoint_dir, small)?;
 
     // Load pairs and take the last N as eval set (not seen early in training)
     let pairs = data::load_pairs(db_path)?;
@@ -70,23 +26,55 @@ pub fn evaluate(db_path: &str, checkpoint_dir: &str, small: bool, n: usize) -> R
         "evaluating on held-out pairs"
     );
 
-    let d_model = if small { 128 } else { 384 };
+    // Encode all anchors and positives in batches. The model's output width
+    // is read from the encoded buffer itself: the projection is EMBED_DIM
+    // (384) for both the small and the full config, so slicing by the
+    // encoder width for a small model would interleave rows.
+    let batch_size = 64;
+    let anchor_flat = inference::encode_texts(
+        &loaded.model,
+        &loaded.tokenizer,
+        &eval_pairs
+            .iter()
+            .map(|p| p.anchor.clone())
+            .collect::<Vec<_>>(),
+        batch_size,
+    )?;
+    let positive_flat = inference::encode_texts(
+        &loaded.model,
+        &loaded.tokenizer,
+        &eval_pairs
+            .iter()
+            .map(|p| p.positive.clone())
+            .collect::<Vec<_>>(),
+        batch_size,
+    )?;
+    let anchor_embs = inference::embedding_rows(anchor_flat, eval_n);
+    let positive_embs = inference::embedding_rows(positive_flat, eval_n);
+    let dim = anchor_embs.first().map(Vec::len).unwrap_or(0);
+    ensure!(dim > 0, "no eval pairs to encode");
 
-    // Encode all anchors and positives in batches
-    let anchor_embs = encode_batch(
-        &model,
-        &tokenizer,
-        eval_pairs.iter().map(|p| &p.anchor),
-        &device,
-        d_model,
-    )?;
-    let positive_embs = encode_batch(
-        &model,
-        &tokenizer,
-        eval_pairs.iter().map(|p| &p.positive),
-        &device,
-        d_model,
-    )?;
+    // Collapse diagnostic: with unit vectors, ||mean(positives)|| is the
+    // share of a typical vector's direction explained by the corpus mean.
+    // 1.0 = fully collapsed (ranking is arbitrary); the EmbeddingGemma-2
+    // teacher measures ~0.82 on this corpus, so anything near that is healthy
+    // and anything near 1.0 means the space collapsed.
+    let mut mean = vec![0.0f64; dim];
+    for p in &positive_embs {
+        for (i, x) in p.iter().enumerate() {
+            mean[i] += f64::from(*x);
+        }
+    }
+    let anisotropy: f64 = mean
+        .iter()
+        .map(|x| x / eval_n as f64)
+        .map(|x| x * x)
+        .sum::<f64>()
+        .sqrt();
+    tracing::info!(
+        anisotropy = format!("{anisotropy:.4}"),
+        "mean-direction share of embeddings"
+    );
 
     // Compute cosine similarity matrix [eval_n x eval_n]
     // anchor_embs and positive_embs are already L2-normalized by the model
@@ -95,13 +83,13 @@ pub fn evaluate(db_path: &str, checkpoint_dir: &str, small: bool, n: usize) -> R
     let mut recall_at_5 = 0usize;
     let mut recall_at_10 = 0usize;
 
-    for i in 0..eval_n {
+    for (i, anchor) in anchor_embs.iter().enumerate() {
         // Compute similarities of anchor[i] to all positives
         let mut sims: Vec<(usize, f32)> = (0..eval_n)
             .map(|j| {
-                let dot: f32 = anchor_embs[i * d_model..(i + 1) * d_model]
+                let dot: f32 = anchor
                     .iter()
-                    .zip(&positive_embs[j * d_model..(j + 1) * d_model])
+                    .zip(&positive_embs[j])
                     .map(|(a, b)| a * b)
                     .sum();
                 (j, dot)
@@ -146,45 +134,4 @@ pub fn evaluate(db_path: &str, checkpoint_dir: &str, small: bool, n: usize) -> R
     );
 
     Ok(())
-}
-
-fn encode_batch<'a, B2: Backend>(
-    model: &crate::model::EmbeddingModel<B2>,
-    tokenizer: &tokenizers::Tokenizer,
-    texts: impl Iterator<Item = &'a String>,
-    device: &B2::Device,
-    d_model: usize,
-) -> Result<Vec<f32>> {
-    let texts: Vec<&String> = texts.collect();
-    let n = texts.len();
-    let batch_size = 64;
-    let mut all_embs = Vec::with_capacity(n * d_model);
-
-    for chunk_start in (0..n).step_by(batch_size) {
-        let chunk_end = (chunk_start + batch_size).min(n);
-        let actual = chunk_end - chunk_start;
-
-        let mut all_ids: Vec<i64> = Vec::with_capacity(actual * MAX_SEQ_LEN);
-        let mut all_mask: Vec<bool> = Vec::with_capacity(actual * MAX_SEQ_LEN);
-        for text in &texts[chunk_start..chunk_end] {
-            let (ids, mask) = tokenize::encode(tokenizer, text);
-            all_ids.extend(ids.iter().map(|&v| v as i64));
-            all_mask.extend_from_slice(&mask);
-        }
-
-        let ids_tensor = Tensor::<B2, 2, Int>::from_data(
-            TensorData::new(all_ids, [actual, MAX_SEQ_LEN]),
-            device,
-        );
-        let mask_tensor = Tensor::<B2, 2, Bool>::from_data(
-            TensorData::new(all_mask, [actual, MAX_SEQ_LEN]),
-            device,
-        );
-
-        let embs = model.forward(ids_tensor, mask_tensor);
-        let emb_data: Vec<f32> = embs.into_data().to_vec().context("extracting embeddings")?;
-        all_embs.extend_from_slice(&emb_data);
-    }
-
-    Ok(all_embs)
 }

@@ -5,15 +5,22 @@ edition = "2024"
 rust-version = "1.95"
 
 [dependencies]
-anyhow = "1.0.102"
-burn = { version = "0.21.0", features = ["train", "ndarray", "wgpu"] }
-burn-dataset = "0.21.0"
-chrono = { version = "0.4.44", default-features = false, features = ["clock"] }
-clap = { version = "4.6.1", features = ["derive"] }
-# Pinned to 0.37 because burn-dataset 0.21 depends on rusqlite 0.37 via r2d2_sqlite/serde_rusqlite.
+anyhow = "1.0.104"
+# ndarray is intentionally absent: burn 0.22 has no default execution backend,
+# so Device::default() resolves to wgpu (the only compiled backend) — which
+# also keeps inference tensors on the same Metal device as model params.
+# "safetensors" enables burn::store::SafetensorsStore for loading legacy
+# .mpk checkpoints migrated through burn-store.
+burn = { version = "0.22.0", features = ["train", "wgpu", "safetensors"] }
+burn-dataset = "0.22.0"
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+clap = { version = "4.6.5", features = ["derive"] }
+# burn-dataset 0.22 no longer depends on rusqlite (SQLite datasets moved to
+# turso), so this pin is now a plain stability choice rather than a conflict
+# avoidance.
 rusqlite = { version = "0.37.0", features = ["bundled"] }
-serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.150"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
 sqlite-vec = "0.1.9"
 tokenizers = "0.23.1"
 tracing = "0.1.44"

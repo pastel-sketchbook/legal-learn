@@ -10,11 +10,7 @@ pub const MATRYOSHKA_DIMS: &[usize] = &[384, 256, 128, 64];
 /// where the diagonal entries are the positive pairs.
 ///
 /// Temperature `tau` controls the sharpness (default: 0.07).
-pub fn info_nce_loss<B: Backend>(
-    anchors: Tensor<B, 2>,
-    positives: Tensor<B, 2>,
-    tau: f64,
-) -> Tensor<B, 1> {
+pub fn info_nce_loss(anchors: Tensor<2>, positives: Tensor<2>, tau: f64) -> Tensor<1> {
     let [batch_size, _dim] = anchors.dims();
 
     // Cosine similarity matrix: [B, B]
@@ -26,7 +22,7 @@ pub fn info_nce_loss<B: Backend>(
 
     // Build one-hot target probabilities: identity matrix [B, B]
     // Diagonal = 1.0, off-diagonal = 0.0
-    let targets = Tensor::<B, 2>::eye(batch_size, &logits.device());
+    let targets = Tensor::<2>::eye(batch_size, &logits.device());
 
     // Cross-entropy with soft targets
     burn::tensor::loss::cross_entropy_with_logits(logits, targets)
@@ -37,15 +33,11 @@ pub fn info_nce_loss<B: Backend>(
 /// The embedding model produces 384-dim outputs. We truncate to each level in
 /// `MATRYOSHKA_DIMS`, re-normalize, compute InfoNCE, and average. This trains
 /// prefix subsets of dimensions to be independently useful.
-pub fn matryoshka_loss<B: Backend>(
-    anchors: &Tensor<B, 2>,
-    positives: &Tensor<B, 2>,
-    tau: f64,
-) -> Tensor<B, 1> {
+pub fn matryoshka_loss(anchors: &Tensor<2>, positives: &Tensor<2>, tau: f64) -> Tensor<1> {
     let device = anchors.device();
     let [_batch, full_dim] = anchors.dims();
 
-    let mut total_loss: Option<Tensor<B, 1>> = None;
+    let mut total_loss: Option<Tensor<1>> = None;
     let mut count = 0usize;
 
     for &dim in MATRYOSHKA_DIMS {

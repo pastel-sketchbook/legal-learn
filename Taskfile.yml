@@ -4,6 +4,7 @@ env:
   PGM_NAME: legal-learn
   LEGAL_QMD_DB: ../legal-ko/.qmd/data.db
   CHECKPOINT_DIR: checkpoints
+  LLAMA_EMBEDDING_BIN: /Users/AD9C65/projects/pastel-projects/llama.cpp/build/bin/llama-embedding
 
 tasks:
   default:
@@ -108,17 +109,37 @@ tasks:
     cmds:
       - target/release/$PGM_NAME export --db "{{.LEGAL_QMD_DB}}" --checkpoint "{{.CHECKPOINT_DIR}}" {{.CLI_ARGS}}
 
-  distill:generate:
-    desc: Generate teacher embeddings from llama-embedding (EmbeddingGemma-300M)
+  export:jsonl:
+    desc: Export the corpus and its stored embeddings as JSONL for search apps
     deps: [build]
     cmds:
-      - target/release/$PGM_NAME distill-generate --db "{{.LEGAL_QMD_DB}}" --output "{{.CHECKPOINT_DIR}}/teacher_embeddings.jsonl" {{.CLI_ARGS}}
+      - target/release/$PGM_NAME export-jsonl --db "{{.LEGAL_QMD_DB}}" --out "{{.CHECKPOINT_DIR}}/legal-corpus.jsonl" {{.CLI_ARGS}}
+
+  embed:
+    desc: 'Embed stdin queries (JSONL {"text": …}) as JSONL on stdout'
+    deps: [build]
+    cmds:
+      - target/release/$PGM_NAME embed --checkpoint "{{.CHECKPOINT_DIR}}/distilled-mid" {{.CLI_ARGS}}
+
+  migrate:mpk:
+    desc: >-
+      Migrate a legacy burn 0.21 .mpk checkpoint to safetensors for the 0.22
+      binary, e.g. task migrate:mpk -- --checkpoint-dir checkpoints/distilled-mid
+      [--name model_distilled] [--small]
+    cmds:
+      - cargo run --manifest-path tools/migrate-mpk/Cargo.toml -- {{.CLI_ARGS}}
+
+  distill:generate:
+    desc: Generate teacher embeddings from llama-embedding (EmbeddingGemma 2)
+    deps: [build]
+    cmds:
+      - target/release/$PGM_NAME distill-generate --db "{{.LEGAL_QMD_DB}}" --output "{{.CHECKPOINT_DIR}}/teacher_embeddings.jsonl" --llama-embedding-bin "{{.LLAMA_EMBEDDING_BIN}}" {{.CLI_ARGS}}
 
   distill:generate:fast:
     desc: Generate teacher embeddings for 500 pairs only
     deps: [build]
     cmds:
-      - target/release/$PGM_NAME distill-generate --db "{{.LEGAL_QMD_DB}}" --output "{{.CHECKPOINT_DIR}}/teacher_embeddings.jsonl" --limit 500 {{.CLI_ARGS}}
+      - target/release/$PGM_NAME distill-generate --db "{{.LEGAL_QMD_DB}}" --output "{{.CHECKPOINT_DIR}}/teacher_embeddings.jsonl" --limit 500 --llama-embedding-bin "{{.LLAMA_EMBEDDING_BIN}}" {{.CLI_ARGS}}
 
   distill:train:
     desc: Train student model via distillation from teacher embeddings
@@ -163,9 +184,17 @@ tasks:
     desc: Best quality/compute distillation (10K teachers → full model, 10 epochs, ~6h)
     deps: [build]
     cmds:
-      - target/release/$PGM_NAME distill-generate --db "{{.LEGAL_QMD_DB}}" --output "{{.CHECKPOINT_DIR}}/teacher_10k.jsonl" --limit 10000 {{.CLI_ARGS}}
+      - target/release/$PGM_NAME distill-generate --db "{{.LEGAL_QMD_DB}}" --output "{{.CHECKPOINT_DIR}}/teacher_10k.jsonl" --limit 10000 --llama-embedding-bin "{{.LLAMA_EMBEDDING_BIN}}" {{.CLI_ARGS}}
       - target/release/$PGM_NAME distill-train --db "{{.LEGAL_QMD_DB}}" --teacher "{{.CHECKPOINT_DIR}}/teacher_10k.jsonl" --output "{{.CHECKPOINT_DIR}}/distilled-full" --epochs 10 {{.CLI_ARGS}}
       - target/release/$PGM_NAME export --db "{{.LEGAL_QMD_DB}}" --checkpoint "{{.CHECKPOINT_DIR}}/distilled-full" {{.CLI_ARGS}}
+
+  distill:mid:
+    desc: Middle distillation (7K teachers → full model, 5 epochs, ~2.5-3h)
+    deps: [build]
+    cmds:
+      - target/release/$PGM_NAME distill-generate --db "{{.LEGAL_QMD_DB}}" --output "{{.CHECKPOINT_DIR}}/teacher_7k.jsonl" --limit 7000 --llama-embedding-bin "{{.LLAMA_EMBEDDING_BIN}}"
+      - target/release/$PGM_NAME distill-train --db "{{.LEGAL_QMD_DB}}" --teacher "{{.CHECKPOINT_DIR}}/teacher_7k.jsonl" --output "{{.CHECKPOINT_DIR}}/distilled-mid" --epochs 5
+      - target/release/$PGM_NAME export --db "{{.LEGAL_QMD_DB}}" --checkpoint "{{.CHECKPOINT_DIR}}/distilled-mid"
 
   plot:
     desc: Plot per-epoch loss comparison across checkpoint runs

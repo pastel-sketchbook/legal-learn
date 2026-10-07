@@ -1,0 +1,16 @@
+[package]
+name = "migrate-mpk"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+
+# Standalone crate, deliberately detached from the legal-learn workspace
+# ([workspace] opt-out below): it must stay on burn 0.21 to read MessagePack
+# records that burn 0.22 removed, while the main crate has moved on to 0.22.
+[workspace]
+
+[dependencies]
+anyhow = "1.0.104"
+burn = { version = "0.21.0", default-features = false, features = ["std", "ndarray"] }
+burn-store = "0.21.0"
+clap = { version = "4.6.5", features = ["derive"] }
