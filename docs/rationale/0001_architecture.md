@@ -171,19 +171,31 @@ in ~1-2 minutes.
   size or downstream task importance
 - **Evaluation** — retrieval metrics (MRR, recall@k) on held-out pairs
 
-## Training Time Estimates (M1 Pro, Wgpu/Metal)
+## Training Time Estimates (M1 Pro, Wgpu/Metal, burn 0.22)
 
-Calibrated from 900 samples / batch 32 / small model = 26s/epoch.
+Calibrated from measured burn 0.22 runs: full model 4.4 s/step at batch 16
+(7K-pair distillation, steady state), small model ~1 s/step at batch 32.
 
 | Scenario | Per Epoch | 10 Epochs |
 |----------|-----------|-----------|
 | Small (2L/128d), 10K pairs | ~5 min | ~48 min |
-| Full (6L/384d), 10K pairs | ~21 min | ~3.5 hours |
+| Full (6L/384d), 10K pairs, batch 16 | ~46 min | ~7.7 hours |
 | Small, full 230K pairs | ~110 min | ~18 hours |
-| Full, full 230K pairs | ~16.5 hours | ~7 days |
+| Full, full 230K pairs, batch 16 | ~17.6 hours | ~7 days |
+
+**Metal memory constraint (burn 0.22):** a training step's autodiff
+intermediates (~1.2 GB at batch 16, ~2.4 GB at 32) are freed only when
+the command queue drains, so the loss readback must happen every step.
+Deferring it (a LOG_EVERY readback gate) wedged the full model at
+batch 32 — ~68 s/step and the first readback never returned, while the
+small model (working set fits) trained on happily. Batch 16 keeps the
+per-step working set pool-reusable at 0.21-equivalent per-text speed;
+`distill-train` defaults to 16 accordingly.
 
 **Best quality/compute tradeoff:** 10K teacher distillation samples → full model,
-10 epochs ≈ 6 hours (`task distill:full`). Observed breakdown (M1 Pro, 2026-05-21):
+10 epochs (`task distill:full`). Observed breakdown (M1 Pro, 2026-05-21, burn 0.21
+batch 32 — burn 0.22 trains the same run at batch 16, see the Metal memory
+constraint above):
 - distill-generate: ~30 min for 10K teachers via llama-embedding
 - distill-train: ~3.5h for 10 epochs (full 6L/384d, MSE loss)
 - export: ~2.5h for 306K embeddings

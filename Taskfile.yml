@@ -216,7 +216,7 @@ tasks:
   eval:
     desc: Evaluate retrieval quality (MRR, recall@k) on held-out pairs
     cmds:
-      - cargo run --release -- eval --checkpoint "{{.CHECKPOINT_DIR}}" --small --n 200 {{.CLI_ARGS}}
+      - cargo run --release -- eval --checkpoint "{{.CHECKPOINT_DIR}}/distilled-mid" --n 200 {{.CLI_ARGS}}
 
   clean:
     desc: Remove build artifacts
