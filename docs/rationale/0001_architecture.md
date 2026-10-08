@@ -213,4 +213,24 @@ constraint above):
 
 ### Baseline (small distilled, 931 samples, 5 epochs)
 
-- MRR: 0.055 | R@1: 1% | R@5: 5.5% | R@10: 9.5% (near-random on 200 pairs)
+- MRR: 0.055 | R@1: 1% | R@5: 5.5% | R@10: 9.5% (near-random on 200 pairs,
+  measured with the pre-dedupe eval — treat as historical)
+
+### Checkpoint comparison (n=200 held-out law pairs, deduped eval, 2026-10-08)
+
+| Checkpoint | Recipe | Anisotropy | MRR | R@10 |
+|---|---|---|---|---|
+| distilled-mid | 0.21, MSE-only, batch 32, 7K teachers | 0.9994 | 0.064 | 16.0% |
+| distilled-full | 0.21, MSE-only, batch 32, 10K teachers | 0.9927 | 0.030 | 5.5% |
+| distilled-mid2 | 0.22, MSE + contrastive@1.0, batch 16 | 1.0000 | 0.023 | 4.0% |
+| distilled-mid2 | 0.22, MSE-only, batch 16 (retrain) | 0.9959 | 0.032 | 6.5% |
+
+Random reference: MRR ≈ 0.044, R@10 = 5%. The 0.21-trained, migrated
+`distilled-mid` is the best measured checkpoint and the one `export`
+writes to the corpus. The 0.22 retrain at batch 16 does not reproduce it —
+the untested deltas are batch size (32 was impractical under 0.22 at 68 s/step)
+and subtle 0.21→0.22 numeric changes; both retrain attempts are retained in
+`checkpoints/distilled-mid2/` logs. All eval slices are out-of-distribution
+law pairs — no checkpoint trained on law pairs yet (teachers come from the
+precedent head), so absolute numbers are low across the board.
+
