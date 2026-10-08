@@ -3,6 +3,8 @@ use anyhow::{Result, ensure};
 // `ensure` is used unqualified below; the macro is imported rather than
 // written as anyhow::ensure! so the failure-path reads like a statement.
 
+use std::collections::HashSet;
+
 use crate::data;
 use crate::inference;
 
@@ -12,13 +14,24 @@ pub fn evaluate(db_path: &str, checkpoint_dir: &str, small: bool, n: usize) -> R
     // Load tokenizer and model
     let loaded = inference::load_model(checkpoint_dir, small)?;
 
-    // Load pairs and take the last N as eval set (not seen early in training)
+    // Load pairs and walk back from the end to collect N pairs with distinct
+    // anchor texts — the tail is not seen by distillation training (teachers
+    // are generated from the head), and identical anchors are dropped: a
+    // query identical to another query cannot rank its own positive above
+    // the other's (e.g. one statute title paired with 25 article headings),
+    // so those rows would cap MRR for reasons no model can fix.
     let pairs = data::load_pairs(db_path)?;
-    let eval_pairs = if pairs.len() > n {
-        &pairs[pairs.len() - n..]
-    } else {
-        &pairs[..]
-    };
+    let mut eval_pairs: Vec<&data::TextPair> = Vec::with_capacity(n);
+    let mut seen_anchors: HashSet<&str> = HashSet::with_capacity(n);
+    for pair in pairs.iter().rev() {
+        if seen_anchors.insert(pair.anchor.as_str()) {
+            eval_pairs.push(pair);
+            if eval_pairs.len() >= n {
+                break;
+            }
+        }
+    }
+    eval_pairs.reverse();
     let eval_n = eval_pairs.len();
     tracing::info!(
         eval_n,
