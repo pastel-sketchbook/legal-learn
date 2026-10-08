@@ -327,9 +327,9 @@ pub fn train_distill(cfg: &DistillTrainConfig) -> Result<()> {
     // batch_size counts PAIRS: each step sends both sides of every pair
     // through the model (2 × batch_size texts).
     //
-    // LOG_EVERY controls how often the running loss is read back from the
-    // device; each readback is a full pipeline sync, so frequent logging
-    // measurably slows training on wgpu.
+    // LOG_EVERY throttles the per-step progress log only; the losses are
+    // read back every step regardless (see the loop body for why that sync
+    // cannot be deferred).
     const LOG_EVERY: usize = 50;
     let mut step_total = 0usize;
 
@@ -433,24 +433,34 @@ pub fn train_distill(cfg: &DistillTrainConfig) -> Result<()> {
             batch_count += 1;
             step_total += 1;
 
-            // Loss readback is a device sync, so sample every LOG_EVERY steps
-            // instead of every step (values survive backward; the graph does
-            // not need to). Epoch summaries average over the samples. The
+            // Read the losses back EVERY step. Each readback is a device
+            // sync, and cubecl frees a step's autodiff intermediates only
+            // once the command queue drains: deferring the sync (as an
+            // earlier LOG_EVERY gate did) lets the full model queue dozens
+            // of gigabytes of pending buffers, at which point Metal stops
+            // making forward progress and the first readback never returns
+            // — observed as a wedged full-model run while the small model
+            // (whose working set fits) trained on happily. Logging stays
+            // throttled to every LOG_EVERY steps; reading two scalars costs
+            // milliseconds against seconds of compute per step. The
             // chance-level contrastive value is ln(batch_size) — watch
             // loss − mse descend below it to see the space separating.
+            let mse_value: f64 = mse
+                .clone()
+                .into_data()
+                .try_to_vec::<f32>()
+                .context("reading distillation mse")?[0] as f64;
+            let loss_value: f64 = total
+                .clone()
+                .into_data()
+                .try_to_vec::<f32>()
+                .context("reading distillation loss")?[0] as f64;
+            epoch_mse += mse_value;
+            epoch_loss += loss_value;
+            sample_count += 1;
+
             let last_chunk = pair_chunk.len() < cfg.batch_size;
             if step_total.is_multiple_of(LOG_EVERY) || last_chunk {
-                let mse_value: f64 =
-                    mse.clone()
-                        .into_data()
-                        .try_to_vec::<f32>()
-                        .context("reading distillation mse")?[0] as f64;
-                let loss_value: f64 = total
-                    .clone()
-                    .into_data()
-                    .try_to_vec::<f32>()
-                    .context("reading distillation loss")?[0]
-                    as f64;
                 tracing::info!(
                     epoch = epoch + 1,
                     step = batch_count,
@@ -458,9 +468,6 @@ pub fn train_distill(cfg: &DistillTrainConfig) -> Result<()> {
                     loss = format!("{loss_value:.4}"),
                     "distillation progress"
                 );
-                epoch_mse += mse_value;
-                epoch_loss += loss_value;
-                sample_count += 1;
             }
         }
 

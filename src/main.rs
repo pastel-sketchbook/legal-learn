@@ -144,8 +144,12 @@ enum Command {
         #[arg(long, default_value_t = 10)]
         epochs: usize,
 
-        /// Batch size
-        #[arg(long, default_value_t = 32)]
+        /// Batch size. Default 16, not 32: at 32 the full model's per-step
+        /// autodiff working set (~2.4 GB) is not reusable by the Metal memory
+        /// pool between per-step syncs and each step degrades to ~68 s
+        /// (measured) versus ~4.4 s at 16 — the same per-text cost as burn
+        /// 0.21 at twice the negatives.
+        #[arg(long, default_value_t = 16)]
         batch_size: usize,
 
         /// Learning rate
