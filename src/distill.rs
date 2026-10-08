@@ -413,11 +413,15 @@ pub fn train_distill(cfg: &DistillTrainConfig) -> Result<()> {
             let mse = (mse_anchor + mse_positive) / 2.0;
 
             let total = if cfg.contrastive_weight > 0.0 {
-                // Contrastive term: in-batch Matryoshka InfoNCE over the pair
-                // structure. Its gradient is invariant to directions shared
-                // by the whole batch (the collapse direction cancels), so it
-                // directly rewards what separates positives from negatives —
-                // the property MSE alone does not enforce.
+                // Optional contrastive term: in-batch Matryoshka InfoNCE over
+                // the pair structure. In-batch negatives are only true
+                // negatives when positives are unique across the batch; on
+                // this corpus 65% of precedent pairs share their positive
+                // with another pair, so batches routinely contain
+                // "negatives" that are the exact text of some anchor's
+                // positive — the term then punishes the model for what no
+                // encoder can fix and measurably degrades the student
+                // (default weight 0; see the CLI help for the numbers).
                 let contrastive =
                     loss::matryoshka_loss(&student_anchor, &student_positive, model::TAU).mean();
                 mse.clone() + contrastive * cfg.contrastive_weight

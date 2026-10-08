@@ -94,6 +94,17 @@ legal pairs, this separated on-topic from off-topic better (margin +0.326)
 than no prefix (+0.304) or `task: sentence similarity` (+0.181, which inflates
 negatives along with positives).
 
+**MSE-only, not MSE + in-batch contrastive:** an optional InfoNCE term over
+the pair structure (`--contrastive-weight`) was tried on the 7K-teacher run
+and made the student worse — MRR 0.064 → 0.023, recall@10 16% → 4% (n=200) —
+with its loss pinned at chance (ln batch) for all 2190 steps. The reason is
+structural: 65% of precedent pairs share their positive with another pair
+(민법 제750조 alone backs 191 of them), so in-batch "negatives" are routinely
+the exact text of a real positive — an objective no deterministic encoder can
+win, whose gradient fights the MSE term. MSE-only distillation preserves the
+teacher's separation; the contrastive term stays available behind the flag
+for when positives are deduplicated per batch.
+
 **Operational constraints:**
 - Texts are truncated to 512 characters before sending to `llama-embedding`
   (the model's context window cannot handle full 4.7KB average legal documents

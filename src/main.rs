@@ -160,9 +160,15 @@ enum Command {
         #[arg(long)]
         small: bool,
 
-        /// Weight of the contrastive InfoNCE term over training pairs
-        /// (0 = MSE-only distillation, which collapses the space)
-        #[arg(long, default_value_t = 1.0)]
+        /// Weight of an in-batch InfoNCE term over training pairs. Default 0:
+        /// measured on this corpus it degrades the student (MRR 0.064 → 0.023,
+        /// recall@10 16% → 4%, n=200) because 65% of precedent pairs share
+        /// their positive with another pair (민법 제750조 alone backs 191 of
+        /// them), so in-batch "negatives" are often the exact text of a real
+        /// positive — an objective no deterministic encoder can win. MSE-only
+        /// distillation preserves the teacher's separation and matches the
+        /// burn 0.21 recipe that produced the best checkpoint so far.
+        #[arg(long, default_value_t = 0.0)]
         contrastive_weight: f64,
     },
 
