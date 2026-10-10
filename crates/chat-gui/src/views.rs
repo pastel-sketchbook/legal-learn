@@ -129,11 +129,6 @@ fn render_passage(
         .border_1()
         .border_color(theme::border())
         .p_3()
-        .cursor_pointer()
-        .id(format!("passage-{}", p.hash))
-        .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-            entity.update(cx, |this, cx| this.toggle_expand(hash.clone(), cx));
-        })
         .child(
             div()
                 .flex()
@@ -145,7 +140,8 @@ fn render_passage(
                         .font_weight(FontWeight::BOLD)
                         .child(highlighted(&truncate_chars(&p.title, 60), terms)),
                 )
-                .child(collection_badge(&p.collection, scale)),
+                .child(collection_badge(&p.collection, scale))
+                .child(pdf_button(p, view)),
         )
         .child(
             div()
@@ -156,14 +152,49 @@ fn render_passage(
                 .child(div().child(format!("{:.1}%", 100.0 * p.similarity)))
                 .child(div().child(truncate_chars(&p.path, 48))),
         )
-        .child(body)
         .child(
+            // Only the body toggles: the header (with its PDF button) must
+            // not fold when the button is clicked.
             div()
-                .text_size(theme::ts(0.75, scale))
-                .text_color(theme::accent())
-                .child(hint.to_string()),
+                .flex_col()
+                .gap_1()
+                .cursor_pointer()
+                .id(format!("passage-{}", p.hash))
+                .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                    entity.update(cx, |this, cx| this.toggle_expand(hash.clone(), cx));
+                })
+                .child(body)
+                .child(
+                    div()
+                        .text_size(theme::ts(0.75, scale))
+                        .text_color(theme::accent())
+                        .child(hint.to_string()),
+                ),
         )
         .into_any_element()
+}
+
+/// Per-card PDF export, in the non-clickable header row: renders the whole
+/// document through Typst on a background thread and saves it to Downloads.
+/// Nothing without the `pdf` feature.
+#[cfg(feature = "pdf")]
+fn pdf_button(p: &UiPassage, view: &Entity<ChatView>) -> AnyElement {
+    let entity = view.clone();
+    let hash = p.hash.clone();
+    Button::new(format!("pdf-{}", p.hash))
+        .compact()
+        .label("PDF")
+        .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            entity.update(cx, |this, cx| this.export_pdf(hash.clone(), cx));
+        })
+        .into_any_element()
+}
+
+/// No PDF support in this build: the header keeps its shape with the badge
+/// alone.
+#[cfg(not(feature = "pdf"))]
+fn pdf_button(_p: &UiPassage, _view: &Entity<ChatView>) -> AnyElement {
+    div().into_any_element()
 }
 
 /// Version badge beside the title, from the crate version (kept in sync
@@ -333,6 +364,18 @@ impl ChatView {
                         .text_size(theme::ts(0.875, scale))
                         .text_color(theme::muted())
                         .child("Searching the corpus"),
+                )
+                .into_any_element()
+        } else if let Some(notice) = &self.notice {
+            div()
+                .flex()
+                .px_4()
+                .py_1()
+                .child(
+                    div()
+                        .text_size(theme::ts(0.875, scale))
+                        .text_color(theme::muted())
+                        .child(notice.clone()),
                 )
                 .into_any_element()
         } else {

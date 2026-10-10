@@ -58,6 +58,9 @@ pub(crate) struct ChatView {
     pub(crate) model_label: String,
     pub(crate) messages: Vec<UiMessage>,
     pub(crate) asking: bool,
+    /// Last export/save confirmation, shown under the conversation until the
+    /// next turn replaces it.
+    pub(crate) notice: Option<String>,
     /// User font scale (Cmd+= / Cmd+- / Cmd+0), multiplied onto every text
     /// size in the window.
     pub(crate) font_scale: f32,
@@ -90,6 +93,7 @@ impl ChatView {
             model_label: String::new(),
             messages: Vec::new(),
             asking: false,
+            notice: None,
             font_scale: 1.0,
             expanded: std::collections::HashSet::new(),
             full_texts: std::collections::HashMap::new(),
@@ -181,6 +185,7 @@ impl ChatView {
         self.input
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.asking = true;
+        self.notice = None;
         self.sync_list(cx);
         cx.notify();
 
@@ -277,5 +282,45 @@ impl ChatView {
         self.expanded.insert(hash);
         self.remeasure_list(cx);
         cx.notify();
+    }
+
+    /// Render one passage to PDF on a background thread and save it to
+    /// Downloads. Typst compile plus the first system-font scan take
+    /// seconds, so this never runs on the UI thread; the notice line reports
+    /// where the file landed.
+    #[cfg(feature = "pdf")]
+    pub(crate) fn export_pdf(&mut self, hash: String, cx: &mut Context<Self>) {
+        let Backend::Ready(service) = &self.backend else {
+            return;
+        };
+        let service = service.clone();
+        self.notice = Some("Rendering PDF…".to_string());
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let service = service.lock().expect("chat service lock");
+                    match service.render_passage_pdf(&hash) {
+                        Ok((stem, pdf)) => {
+                            let path = std::env::var("HOME")
+                                .map(|h| std::path::PathBuf::from(h).join("Downloads"))
+                                .unwrap_or_else(|_| std::path::PathBuf::from("."))
+                                .join(format!("{stem}.pdf"));
+                            match std::fs::write(&path, pdf) {
+                                Ok(()) => format!("Saved {}", path.display()),
+                                Err(e) => format!("Could not write PDF: {e:#}"),
+                            }
+                        }
+                        Err(e) => format!("PDF export failed: {e:#}"),
+                    }
+                })
+                .await;
+            let _ = view.update(cx, |this, cx| {
+                this.notice = Some(result);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }

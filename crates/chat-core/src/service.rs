@@ -309,6 +309,27 @@ impl ChatService {
         Ok(out)
     }
 
+    /// Render one passage to a styled PDF: title page header plus the whole
+    /// document body, through the Typst pipeline ported from legal-ko.
+    /// Returns the filename stem and the PDF bytes; the caller decides where
+    /// the file lands.
+    #[cfg(feature = "pdf")]
+    pub fn render_passage_pdf(&self, hash: &str) -> Result<(String, Vec<u8>)> {
+        let Some((collection, _path, title, doc)) = self.passage_meta(hash)? else {
+            anyhow::bail!("no active passage for {hash}");
+        };
+        let doc_type = match collection.as_str() {
+            "precedents" => "precedent",
+            "laws" => "law",
+            "ordinances" => "ordinance",
+            "admrules" => "admrule",
+            _ => "admrule",
+        };
+        let body = data::body_after_frontmatter(&doc);
+        let pdf = crate::pdf::render_pdf(doc_type, &title, &body, &[])?;
+        Ok((file_stem(&title), pdf))
+    }
+
     /// Whole document body for one hash, frontmatter dropped: what the
     /// reading view shows when a passage is opened. A point lookup by
     /// primary key, fast enough to run on the UI thread on click.
@@ -386,6 +407,33 @@ fn fused_order(cosines: &[f64]) -> Vec<usize> {
         .collect();
     fused.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     fused.into_iter().map(|(i, _)| i).collect()
+}
+
+/// Filename stem from a document title: Hangul and alphanumerics survive,
+/// path separators and control characters become underscores, capped so the
+/// name plus ".pdf" stays well under filesystem limits.
+#[cfg(feature = "pdf")]
+fn file_stem(title: &str) -> String {
+    let mut stem: String = title
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '_' || c == '-' || c == ' ' || c == '(' || c == ')' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    stem = stem.split_whitespace().collect::<Vec<_>>().join(" ");
+    while stem.len() > 80 {
+        stem.pop();
+    }
+    let stem = stem.trim().to_string();
+    if stem.is_empty() {
+        "passage".to_string()
+    } else {
+        stem
+    }
 }
 
 /// True cosine similarity in [-1, 1].
@@ -600,6 +648,19 @@ mod tests {
             !body.starts_with("---"),
             "frontmatter must not reach the reader"
         );
+
+        // PDF export of the same passage renders real PDF bytes.
+        let (stem, pdf) = service
+            .render_passage_pdf(&answer.passages[0].hash)
+            .expect("rendering PDF");
+        assert!(!stem.is_empty(), "filename stem must not be empty");
+        assert!(
+            pdf.starts_with(b"%PDF"),
+            "export must produce PDF bytes, got {} bytes starting with {:?}",
+            pdf.len(),
+            &pdf[..pdf.len().min(8)]
+        );
+        eprintln!("pdf: {stem}.pdf ({} bytes)", pdf.len());
 
         // Regression: conversational verbs must not become search terms, and
         // a compound like 벤처창업 must surface venture law, not noise.

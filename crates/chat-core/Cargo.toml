@@ -13,3 +13,20 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 sqlite-vec = "0.1.9"
 tracing = "0.1.44"
+# In-process Typst export, ported from legal-ko's TUI (same converter and
+# template). Behind `pdf` so CLI-only builds can skip the heavy tree.
+typst = { version = "0.15.1", optional = true }
+typst-pdf = { version = "0.15.1", optional = true }
+typst-layout = { version = "0.15.1", optional = true }
+fontdb = { version = "0.24.0", optional = true }
+time = { version = "0.3.55", optional = true }
+
+[features]
+default = ["pdf"]
+pdf = [
+    "dep:typst",
+    "dep:typst-pdf",
+    "dep:typst-layout",
+    "dep:fontdb",
+    "dep:time",
+]

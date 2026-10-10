@@ -26,5 +26,8 @@
 mod retrieval;
 mod service;
 
+#[cfg(feature = "pdf")]
+pub mod pdf;
+
 pub use retrieval::{RetrievalConfig, build_fts_query, content_terms, match_ranges};
 pub use service::{Answer, ChatConfig, ChatService, Passage};

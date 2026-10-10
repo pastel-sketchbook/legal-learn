@@ -45,6 +45,11 @@ the seam: Burn inference, rusqlite, and sqlite-vec all link in-process.
   (fetched by hash via `ChatService::document_text`, frontmatter dropped);
   clicks fold back through the view entity since the render closure holds no
   Context, and expanding remeasures the list without moving the viewport.
+- **PDF export:** per-card PDF button renders the whole document through the
+  Typst pipeline ported from legal-ko's TUI (`chat-core/src/pdf.rs`, same
+  converter and template, footer rebranded; system fonts cached per process)
+  and saves to Downloads, confirmed in the notice line. `pdf` feature flag
+  (default on), same convention as the sibling.
 - **Theme:** FFE Light from `~/projects/dotfiles/ffe`, applied two ways —
   `assets/ffe-light.json` restyles the toolkit's own widgets (buttons,
   inputs, scrollbars) through the component theme, and `src/theme.rs` holds
