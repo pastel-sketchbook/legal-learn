@@ -75,7 +75,47 @@ pub fn content_terms(query: &str, config: &RetrievalConfig) -> Vec<String> {
     terms
 }
 
-/// Render terms as an FTS5 query: every term prefix-matched (`전세*` finds
+/// Byte ranges of every query-term occurrence in a displayed text.
+///
+/// Terms highlight as substrings ("분쟁" lights up inside "분쟁에"), which
+/// mirrors the prefix matching that selected the document. Ranges are sorted
+/// and merged, on char boundaries, ready for `StyledText::with_highlights`.
+/// Presentation lives in the GUI; the ranges are pure logic, so they live
+/// here, tested.
+pub fn match_ranges(text: &str, terms: &[String]) -> Vec<(usize, usize)> {
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    for term in terms {
+        if term.is_empty() {
+            continue;
+        }
+        let mut start = 0;
+        while start < text.len() {
+            let Some(pos) = text[start..].find(term) else {
+                break;
+            };
+            let s = start + pos;
+            let e = s + term.len();
+            if text.is_char_boundary(s) && text.is_char_boundary(e) {
+                ranges.push((s, e));
+            }
+            start = e.max(start + 1);
+        }
+    }
+    ranges.sort();
+    let mut merged: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
+    for (s, e) in ranges {
+        if let Some(last) = merged.last_mut()
+            && s <= last.1
+        {
+            last.1 = last.1.max(e);
+            continue;
+        }
+        merged.push((s, e));
+    }
+    merged
+}
+
+/// Render terms as an FTS5 query: every term prefix-matched (
 /// 전세보증금 and 전세사기 alike), ANDed by default, ORed for the fallback
 /// pass. Quoting mirrors legal-ko's builder: tokens with FTS5 syntax
 /// characters are quoted rather than rejected.
@@ -177,6 +217,25 @@ mod tests {
     fn fts_query_quotes_special_chars() {
         let terms = vec!["제34조의2(1)".to_string()];
         assert_eq!(build_fts_query(&terms, false), "\"제34조의2(1)\"*");
+    }
+
+    #[test]
+    fn match_ranges_finds_substrings() {
+        let terms = vec!["분쟁".to_string(), "반환".to_string()];
+        let text = "분쟁에 대한 반환과 분쟁";
+        let ranges = match_ranges(text, &terms);
+        assert_eq!(ranges.len(), 3);
+        for (s, e) in &ranges {
+            assert!(text.is_char_boundary(*s) && text.is_char_boundary(*e));
+            assert!(["분쟁", "반환"].contains(&&text[*s..*e]));
+        }
+    }
+
+    #[test]
+    fn match_ranges_merges_overlaps() {
+        let terms = vec!["전세".to_string(), "전세금".to_string()];
+        assert_eq!(match_ranges("전세금", &terms), vec![(0, "전세금".len())]);
+        assert!(match_ranges("아무 말", &terms).is_empty());
     }
 
     #[test]

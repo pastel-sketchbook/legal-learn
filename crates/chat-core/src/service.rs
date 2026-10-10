@@ -61,6 +61,8 @@ pub struct Passage {
 #[derive(Debug, Clone)]
 pub struct Answer {
     pub query: String,
+    /// Content terms the turn matched on: what the GUI highlights.
+    pub terms: Vec<String>,
     pub passages: Vec<Passage>,
 }
 
@@ -158,6 +160,7 @@ impl ChatService {
             // reply rather than five strangers.
             return Ok(Answer {
                 query: query.to_string(),
+                terms: Vec::new(),
                 passages: Vec::new(),
             });
         }
@@ -184,6 +187,7 @@ impl ChatService {
         );
         Ok(Answer {
             query: query.to_string(),
+            terms,
             passages,
         })
     }

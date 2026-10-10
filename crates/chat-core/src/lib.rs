@@ -26,5 +26,5 @@
 mod retrieval;
 mod service;
 
-pub use retrieval::{RetrievalConfig, build_fts_query, content_terms};
+pub use retrieval::{RetrievalConfig, build_fts_query, content_terms, match_ranges};
 pub use service::{Answer, ChatConfig, ChatService, Passage};

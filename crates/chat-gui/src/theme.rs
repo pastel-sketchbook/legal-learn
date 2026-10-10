@@ -53,3 +53,28 @@ pub fn accent_text() -> gpui_kit::Rgba {
 pub fn danger() -> gpui_kit::Rgba {
     rgb(0xc9434e)
 }
+
+/// Scaled text size in the toolkit's own rem steps (xs 0.75, sm 0.875,
+/// base 1.0, lg 1.125), multiplied by the view's font scale.
+///
+/// Identical to the `text_*` steps at 1.0, so scaling never restyles —
+/// `ts(0.875, scale)` replaces `.text_sm()` wherever the size must follow
+/// the user's +/- setting.
+pub fn ts(step_rem: f32, scale: f32) -> gpui_kit::Rems {
+    gpui_kit::Rems(step_rem * scale)
+}
+
+/// Match highlight for search terms: a teal wash in the accent family that
+/// reads on the light surface, bolded so matches scan in a column of cards.
+pub fn match_highlight() -> gpui_kit::HighlightStyle {
+    gpui_kit::HighlightStyle {
+        background_color: Some(gpui_kit::Hsla {
+            h: 0.456,
+            s: 0.55,
+            l: 0.45,
+            a: 0.35,
+        }),
+        font_weight: Some(gpui_kit::FontWeight::BOLD),
+        ..Default::default()
+    }
+}

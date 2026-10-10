@@ -19,11 +19,12 @@ use gpui_kit::*;
 use crate::state::{Backend, ChatView, UiMessage, UiPassage};
 use crate::theme;
 use crate::theme::CONTENT_FONT;
+use crate::{FontBigger, FontReset, FontSmaller};
 
 /// Render one turn. User and model sides differ in shape, so both arms are
 /// erased to `AnyElement`. Cards need the view entity: clicks fold back
 /// through it, because the render closure itself holds no Context.
-fn render_message(m: &UiMessage, view: &Entity<ChatView>) -> AnyElement {
+fn render_message(m: &UiMessage, scale: f32, view: &Entity<ChatView>) -> AnyElement {
     if m.from_user {
         div()
             .flex()
@@ -48,7 +49,7 @@ fn render_message(m: &UiMessage, view: &Entity<ChatView>) -> AnyElement {
             .child(
                 div()
                     .text_color(theme::danger())
-                    .text_sm()
+                    .text_size(theme::ts(0.875, scale))
                     .child(error.clone()),
             )
             .into_any_element()
@@ -61,33 +62,58 @@ fn render_message(m: &UiMessage, view: &Entity<ChatView>) -> AnyElement {
         div()
             .flex_col()
             .gap_2()
-            .child(div().text_sm().text_color(theme::muted()).child(format!(
-                "{} closest passage(s) in the corpus:",
-                m.passages.len()
-            )))
-            .children(m.passages.iter().map(|p| render_passage(p, view)))
+            .child(
+                div()
+                    .text_size(theme::ts(0.875, scale))
+                    .text_color(theme::muted())
+                    .child(format!(
+                        "{} closest passage(s) in the corpus:",
+                        m.passages.len()
+                    )),
+            )
+            .children(
+                m.passages
+                    .iter()
+                    .map(|p| render_passage(p, &m.terms, scale, view)),
+            )
             .into_any_element()
     }
+}
+
+/// Text with every query-term occurrence washed in the accent family.
+/// Ranges come from [`chat_core::match_ranges`]: sorted, merged, on char
+/// boundaries, as `StyledText` requires.
+fn highlighted(text: &str, terms: &[String]) -> StyledText {
+    StyledText::new(text.to_string()).with_highlights(
+        chat_core::match_ranges(text, terms)
+            .into_iter()
+            .map(|(s, e)| (s..e, theme::match_highlight())),
+    )
 }
 
 /// One retrieved passage: what it is, where it came from, how close the
 /// model put it to the question, and the snippet — or the whole document
 /// once the card is opened. The card itself is the toggle.
-fn render_passage(p: &UiPassage, view: &Entity<ChatView>) -> AnyElement {
+fn render_passage(
+    p: &UiPassage,
+    terms: &[String],
+    scale: f32,
+    view: &Entity<ChatView>,
+) -> AnyElement {
     let entity = view.clone();
     let hash = p.hash.clone();
     let body = match &p.full_text {
         Some(text) => div()
-            .text_sm()
+            .text_size(theme::ts(0.875, scale))
             .font_family(CONTENT_FONT)
             .text_color(theme::text())
-            .child(text.clone())
+            .child(highlighted(text, terms))
             .into_any_element(),
         None => div()
-            .text_sm()
+            .text_size(theme::ts(0.875, scale))
             .font_family(CONTENT_FONT)
             .text_color(theme::muted())
-            .child(truncate_chars(&p.snippet, 280))
+            .child(highlighted(&truncate_chars(&p.snippet, 280), terms))
             .into_any_element(),
     };
     let hint = if p.full_text.is_some() {
@@ -117,14 +143,14 @@ fn render_passage(p: &UiPassage, view: &Entity<ChatView>) -> AnyElement {
                     div()
                         .font_family(CONTENT_FONT)
                         .font_weight(FontWeight::BOLD)
-                        .child(truncate_chars(&p.title, 60)),
+                        .child(highlighted(&truncate_chars(&p.title, 60), terms)),
                 )
-                .child(collection_badge(&p.collection)),
+                .child(collection_badge(&p.collection, scale)),
         )
         .child(
             div()
                 .flex()
-                .text_sm()
+                .text_size(theme::ts(0.875, scale))
                 .text_color(theme::muted())
                 .gap_2()
                 .child(div().child(format!("{:.1}%", 100.0 * p.similarity)))
@@ -133,7 +159,7 @@ fn render_passage(p: &UiPassage, view: &Entity<ChatView>) -> AnyElement {
         .child(body)
         .child(
             div()
-                .text_xs()
+                .text_size(theme::ts(0.75, scale))
                 .text_color(theme::accent())
                 .child(hint.to_string()),
         )
@@ -142,9 +168,9 @@ fn render_passage(p: &UiPassage, view: &Entity<ChatView>) -> AnyElement {
 
 /// Version badge beside the title, from the crate version (kept in sync
 /// with the VERSION file by the version:* tasks).
-fn version_badge() -> AnyElement {
+fn version_badge(scale: f32) -> AnyElement {
     div()
-        .text_xs()
+        .text_size(theme::ts(0.75, scale))
         .rounded_md()
         .border_1()
         .border_color(theme::border())
@@ -157,7 +183,7 @@ fn version_badge() -> AnyElement {
 /// Collection pill: what kind of document this is, named for a reader
 /// rather than for the corpus's schema, tinted per collection so a column
 /// of replies scans by kind.
-fn collection_badge(collection: &str) -> AnyElement {
+fn collection_badge(collection: &str, scale: f32) -> AnyElement {
     let (bg, fg, border) = match collection {
         "precedents" => (rgb(0xdcefe8), rgb(0x146850), rgb(0x1a8a6e)),
         "laws" => (rgb(0x1e232b), rgb(0xffffff), rgb(0x1e232b)),
@@ -165,7 +191,7 @@ fn collection_badge(collection: &str) -> AnyElement {
         _ => (rgb(0xe2e6eb), rgb(0x4a5060), rgb(0xc9cdd6)),
     };
     div()
-        .text_xs()
+        .text_size(theme::ts(0.75, scale))
         .rounded_md()
         .border_1()
         .border_color(border)
@@ -200,11 +226,21 @@ impl Render for ChatView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let send = cx.listener(|this, _: &ClickEvent, window, cx| this.submit(window, cx));
         let can_send = self.send_enabled(cx);
+        let scale = self.font_scale;
 
         v_flex()
             .size_full()
             .bg(theme::background())
             .text_color(theme::text())
+            .text_size(theme::ts(1.0, scale))
+            // Window-level font actions, registered at paint time: they fire
+            // wherever focus sits, including inside the input field.
+            .on_action(cx.listener(|this, _: &FontBigger, _, cx| this.bump_font(0.125, cx)))
+            .on_action(cx.listener(|this, _: &FontSmaller, _, cx| this.bump_font(-0.125, cx)))
+            .on_action(cx.listener(|this, _: &FontReset, _, cx| {
+                this.font_scale = 1.0;
+                cx.notify();
+            }))
             // Title zone: its own surface and hairlines above the composer,
             // so the chrome reads as chrome and the conversation as content.
             .child(
@@ -217,14 +253,14 @@ impl Render for ChatView {
                     .py_3()
                     .child(
                         div()
-                            .text_lg()
+                            .text_size(theme::ts(1.125, scale))
                             .font_weight(FontWeight::BOLD)
                             .child("Legal Chat"),
                     )
-                    .child(version_badge())
+                    .child(version_badge(scale))
                     .child(
                         div()
-                            .text_sm()
+                            .text_size(theme::ts(0.875, scale))
                             .text_color(theme::muted())
                             .child(self.model_label.clone()),
                     ),
@@ -283,6 +319,7 @@ impl ChatView {
     /// — the turn is out with the model right now, so it is true. Absent
     /// otherwise, so stillness means idle and never "measuring zero".
     fn status_row(&self) -> AnyElement {
+        let scale = self.font_scale;
         if self.asking {
             div()
                 .flex()
@@ -293,7 +330,7 @@ impl ChatView {
                 .child(Spinner::new())
                 .child(
                     div()
-                        .text_sm()
+                        .text_size(theme::ts(0.875, scale))
                         .text_color(theme::muted())
                         .child("Searching the corpus"),
                 )
@@ -312,6 +349,7 @@ impl ChatView {
     /// Context — stays a pure function of owned data plus the view entity
     /// for click fold-back.
     fn conversation(&self, cx: &mut Context<Self>) -> AnyElement {
+        let scale = self.font_scale;
         match &self.backend {
             Backend::Failed(error) => div()
                 .flex_1()
@@ -323,7 +361,7 @@ impl ChatView {
                 .child(div().text_color(theme::danger()).child("The chat could not start"))
                 .child(
                     div()
-                        .text_sm()
+                        .text_size(theme::ts(0.875, scale))
                         .text_color(theme::danger())
                         .child(error.clone()),
                 )
@@ -363,7 +401,7 @@ impl ChatView {
                 )
                 .child(
                     div()
-                        .text_sm()
+                        .text_size(theme::ts(0.875, scale))
                         .text_color(theme::muted())
                         .child("The model retrieves; it does not generate. Each reply is the passages of the corpus nearest to the question."),
                 )
@@ -385,7 +423,7 @@ impl ChatView {
                     .child(MessageScroller::new(
                         "messages",
                         self.list.clone(),
-                        move |ix, _, _| render_message(&snapshot[ix], &view),
+                        move |ix, _, _| render_message(&snapshot[ix], scale, &view),
                     ))
                     .into_any_element()
             }

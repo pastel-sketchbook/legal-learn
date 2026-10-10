@@ -24,6 +24,8 @@ use crate::{Args, default_bundled_retrieval_config, home};
 pub(crate) struct UiMessage {
     pub(crate) from_user: bool,
     pub(crate) text: String,
+    /// Query terms this turn matched on: what the GUI highlights.
+    pub(crate) terms: Vec<String>,
     pub(crate) passages: Vec<UiPassage>,
     pub(crate) error: Option<String>,
 }
@@ -56,6 +58,9 @@ pub(crate) struct ChatView {
     pub(crate) model_label: String,
     pub(crate) messages: Vec<UiMessage>,
     pub(crate) asking: bool,
+    /// User font scale (Cmd+= / Cmd+- / Cmd+0), multiplied onto every text
+    /// size in the window.
+    pub(crate) font_scale: f32,
     /// Hashes whose cards show the whole document instead of the snippet.
     pub(crate) expanded: std::collections::HashSet<String>,
     /// Whole-document bodies by hash, fetched on first expansion.
@@ -85,6 +90,7 @@ impl ChatView {
             model_label: String::new(),
             messages: Vec::new(),
             asking: false,
+            font_scale: 1.0,
             expanded: std::collections::HashSet::new(),
             full_texts: std::collections::HashMap::new(),
             input,
@@ -93,6 +99,18 @@ impl ChatView {
         };
         this.start_backend(window, cx, args);
         this
+    }
+
+    /// Nudge the font scale, clamped to a range that stays readable in both
+    /// directions (0.75 keeps D2Coding Hangul legible; 2.0 still fits a card).
+    pub(crate) fn bump_font(&mut self, delta: f32, cx: &mut Context<Self>) {
+        const MIN: f32 = 0.75;
+        const MAX: f32 = 2.0;
+        let next = (self.font_scale + delta).clamp(MIN, MAX);
+        if next != self.font_scale {
+            self.font_scale = next;
+            cx.notify();
+        }
     }
 
     /// Load the checkpoint and ensure the index off the UI thread, then
@@ -156,6 +174,7 @@ impl ChatView {
         self.messages.push(UiMessage {
             from_user: true,
             text: query.clone(),
+            terms: Vec::new(),
             passages: Vec::new(),
             error: None,
         });
@@ -182,6 +201,7 @@ impl ChatView {
                     Ok(answer) => this.messages.push(UiMessage {
                         from_user: false,
                         text: answer.query,
+                        terms: answer.terms,
                         passages: answer
                             .passages
                             .into_iter()
@@ -200,6 +220,7 @@ impl ChatView {
                     Err(error) => this.messages.push(UiMessage {
                         from_user: false,
                         text: String::new(),
+                        terms: Vec::new(),
                         passages: Vec::new(),
                         error: Some(error),
                     }),

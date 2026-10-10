@@ -61,7 +61,7 @@ pub(crate) fn default_bundled_retrieval_config() -> Option<String> {
     path.exists().then(|| path.to_string_lossy().into_owned())
 }
 
-gpui_kit::actions!([QuitApp]);
+gpui_kit::actions!([QuitApp, FontBigger, FontSmaller, FontReset]);
 
 fn main() -> Result<()> {
     // Turn diagnostics (terms, candidate counts) show without any setup;
@@ -83,6 +83,13 @@ fn main() -> Result<()> {
             // Ctrl-Q quits from anywhere, including inside the input field.
             cx.bind_keys([KeyBinding::new("ctrl-q", QuitApp, None)]);
             cx.on_action(|_: &QuitApp, cx: &mut App| cx.quit());
+            // macOS zoom keys: = is the + key, shift-= is the shifted one.
+            cx.bind_keys([
+                KeyBinding::new("cmd-=", FontBigger, None),
+                KeyBinding::new("cmd-shift-=", FontBigger, None),
+                KeyBinding::new("cmd--", FontSmaller, None),
+                KeyBinding::new("cmd-0", FontReset, None),
+            ]);
             // FFE Light for the toolkit's own widgets, Zed Mono for chrome;
             // content elements set D2Coding explicitly where they are built.
             Theme::update(cx, |theme| {
