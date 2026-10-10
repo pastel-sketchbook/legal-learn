@@ -134,7 +134,7 @@ fn render_passage(p: &UiPassage, view: &Entity<ChatView>) -> AnyElement {
         .child(
             div()
                 .text_xs()
-                .text_color(theme::muted())
+                .text_color(theme::accent())
                 .child(hint.to_string()),
         )
         .into_any_element()
