@@ -482,6 +482,14 @@ pub fn train_distill(cfg: &DistillTrainConfig) -> Result<()> {
             avg_loss = epoch_loss / samples,
             "distillation epoch complete"
         );
+
+        // Per-epoch artifact: a kill loses at most one epoch, and the latest
+        // artifact is always evaluable/exportable as-is.
+        let epoch_path = format!("{}/model_distilled_epoch_{}", cfg.output_dir, epoch + 1);
+        model
+            .clone()
+            .save_file(&epoch_path)
+            .map_err(|e| anyhow::anyhow!("saving epoch model: {e}"))?;
     }
 
     // Save model (burnpack record, native to burn 0.22+)

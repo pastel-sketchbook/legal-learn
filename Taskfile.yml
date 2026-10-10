@@ -4,7 +4,7 @@ env:
   PGM_NAME: legal-learn
   LEGAL_QMD_DB: ../legal-ko/.qmd/data.db
   CHECKPOINT_DIR: checkpoints
-  LLAMA_EMBEDDING_BIN: /Users/AD9C65/projects/pastel-projects/llama.cpp/build/bin/llama-embedding
+  LLAMA_EMBEDDING_BIN: /Users/AD9C65/.cache/llama.cpp-master/build/bin/llama-embedding
 
 tasks:
   default:
