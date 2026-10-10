@@ -218,6 +218,54 @@ tasks:
     cmds:
       - cargo run --release -- eval --checkpoint "{{.CHECKPOINT_DIR}}/distilled-mid" --n 200 {{.CLI_ARGS}}
 
+  gui:
+    desc: Run the Legal Chat GUI (debug build)
+    cmds:
+      - cargo run -p chat-gui -- {{.CLI_ARGS}}
+
+  gui:build:
+    desc: Build the Legal Chat GUI (release)
+    cmds:
+      - cargo build --release -p chat-gui
+
+  gui:run:
+    desc: Run the Legal Chat GUI (release binary)
+    deps: [gui:build]
+    cmds:
+      - ./target/release/chat-gui {{.CLI_ARGS}}
+
+  gui:icon:
+    desc: Regenerate LegalChat.icns from crates/chat-gui/assets/make-icon.py
+    cmds:
+      - uv run crates/chat-gui/assets/make-icon.py {{.CLI_ARGS}}
+
+  gui:fonts:
+    desc: Install the bundled UI/content fonts to ~/Library/Fonts (dev runs)
+    cmds:
+      - mkdir -p "$HOME/Library/Fonts"
+      - cp -n crates/chat-gui/assets/fonts/*.ttf "$HOME/Library/Fonts/"
+      - echo "Fonts installed (existing files kept)"
+
+  gui:bundle:
+    desc: Package dist/LegalChat.app (macOS bundle with icon and fonts)
+    deps: [gui:build, gui:icon]
+    vars:
+      VERSION:
+        sh: cat VERSION
+    cmds:
+      - scripts/gui-bundle.sh "{{.VERSION}}"
+
+  gui:bundle:open:
+    desc: Bundle LegalChat.app and open it
+    deps: [gui:bundle]
+    cmds:
+      - open dist/LegalChat.app
+
+  chat:e2e:
+    desc: End-to-end chat turn against the real corpus and checkpoint
+    cmds:
+      - LEGAL_LEARN_DB="{{.LEGAL_QMD_DB}}" LEGAL_LEARN_CHECKPOINT="{{.CHECKPOINT_DIR}}/distilled-mid" cargo test --release -p chat-core -- --ignored --nocapture {{.CLI_ARGS}}
+
   clean:
     desc: Remove build artifacts
     cmds:
@@ -238,7 +286,7 @@ tasks:
       - |
         NEW="{{.MAJOR}}.{{.MINOR}}.$(({{.PATCH}} + 1))"
         echo "$NEW" > VERSION
-        sed -i'' "s/^version = \"{{.CURRENT}}\"/version = \"$NEW\"/" Cargo.toml
+        for f in Cargo.toml crates/chat-core/Cargo.toml crates/chat-gui/Cargo.toml; do sed -i'' "s/^version = \"{{.CURRENT}}\"/version = \"$NEW\"/" "$f"; done
         cargo generate-lockfile
         echo "Bumped {{.CURRENT}} → $NEW"
 
@@ -255,7 +303,7 @@ tasks:
       - |
         NEW="{{.MAJOR}}.$(({{.MINOR}} + 1)).0"
         echo "$NEW" > VERSION
-        sed -i'' "s/^version = \"{{.CURRENT}}\"/version = \"$NEW\"/" Cargo.toml
+        for f in Cargo.toml crates/chat-core/Cargo.toml crates/chat-gui/Cargo.toml; do sed -i'' "s/^version = \"{{.CURRENT}}\"/version = \"$NEW\"/" "$f"; done
         cargo generate-lockfile
         echo "Bumped {{.CURRENT}} → $NEW"
 
@@ -270,7 +318,7 @@ tasks:
       - |
         NEW="$(({{.MAJOR}} + 1)).0.0"
         echo "$NEW" > VERSION
-        sed -i'' "s/^version = \"{{.CURRENT}}\"/version = \"$NEW\"/" Cargo.toml
+        for f in Cargo.toml crates/chat-core/Cargo.toml crates/chat-gui/Cargo.toml; do sed -i'' "s/^version = \"{{.CURRENT}}\"/version = \"$NEW\"/" "$f"; done
         cargo generate-lockfile
         echo "Bumped {{.CURRENT}} → $NEW"
 

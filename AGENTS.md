@@ -29,9 +29,9 @@ Use `cargo` for build/test/lint tasks and `task` for the common training flows.
 
 ## Build & Run
 
-- `cargo build` to compile the project.
-- `cargo build --release` to build the release binary.
-- `cargo test` to run tests.
+- `cargo build` to compile the workspace (CLI plus chat crates).
+- `cargo build --release` to build the release binaries.
+- `cargo test` to run tests (`chat:e2e` needs the real corpus; see below).
 - `cargo clippy -- -D warnings` for lints.
 - `cargo fmt --all` to format code.
 - `cargo run -- train --db ../legal-ko/.qmd/data.db` to train on the local corpus.
@@ -39,18 +39,28 @@ Use `cargo` for build/test/lint tasks and `task` for the common training flows.
   write embeddings back into the corpus.
 - `task train` to run the default training flow.
 - `task export` to export embeddings from the default checkpoint directory.
+- `task gui` to run the Legal Chat GUI (debug); `task gui:run` for release.
+- `task gui:bundle` to package `dist/LegalChat.app` (icon + fonts included).
+- `task chat:e2e` for an end-to-end chat turn against the real corpus and
+  checkpoint (builds the app index on first run; needs `../legal-ko/.qmd/data.db`).
 
 ## Architecture
 
 ```
 src/
-  main.rs      — CLI entry point with `train` and `export` subcommands
-  data.rs      — SQLite loading and precedent pair extraction
-  dataset.rs   — Burn dataset + batch collation for contrastive training
-  loss.rs      — InfoNCE loss over normalized embeddings
-  model.rs     — Transformer encoder embedding model (384 dims)
-  tokenize.rs  — BPE tokenizer training/loading and fixed-length encoding
-  training.rs  — Burn training loop, checkpointing, and embedding export
+  lib.rs       — library root: data, inference, model, training, …
+  main.rs      — CLI entry point (thin wrapper over the library)
+crates/
+  chat-core/   — retrieval service: FTS candidates + cosine ranking over the
+                 live corpus (no side index), unit + env-gated e2e tests
+  chat-gui/    — GPUI chat app (main: boot, state: turns, views: render,
+                 theme: FFE palette + fonts); assets/ (icon, fonts, RON),
+                 bundle/ (Info.plist)
+scripts/
+  gui-bundle.sh — assembles dist/LegalChat.app (Taskfile stays a thin wrapper)
+
+Core modules (src/): data, dataset, distill, embed, eval, inference, loss,
+model, tokenize, training — see docs/rationale/0001_architecture.md.
 ```
 
 ## Training Design

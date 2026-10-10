@@ -1,6 +1,6 @@
 [package]
 name = "legal-learn"
-version = "0.1.3"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 
@@ -29,3 +29,7 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 [profile.release]
 lto = true
 strip = true
+
+[workspace]
+members = ["crates/chat-core", "crates/chat-gui"]
+resolver = "2"

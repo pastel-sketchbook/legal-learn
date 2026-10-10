@@ -10,16 +10,7 @@
     clippy::items_after_statements
 )]
 
-mod data;
-mod dataset;
-mod distill;
-mod embed;
-mod eval;
-mod inference;
-mod loss;
-mod model;
-mod tokenize;
-mod training;
+use legal_learn::{data, distill, embed, eval, training};
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};

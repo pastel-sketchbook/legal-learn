@@ -1,0 +1,34 @@
+{
+  "$schema": "https://github.com/longbridge/gpui-kit/raw/refs/heads/main/.theme-schema.json",
+  "name": "FFE Light",
+  "author": "pastel",
+  "url": "file://dotfiles/ffe",
+  "tokens": {
+    "colors": {
+      "background": "#e8ecf0",
+      "foreground": "#1e232b",
+      "surface": "#f5f7fa",
+      "surface_foreground": "#1e232b",
+      "primary": "#1a8a6e",
+      "primary_foreground": "#ffffff",
+      "secondary": "#dde1e8",
+      "secondary_foreground": "#1e232b",
+      "muted": "#dde1e8",
+      "muted_foreground": "#4a5060",
+      "accent": "#1a8a6e",
+      "accent_foreground": "#ffffff",
+      "destructive": "#c9434e",
+      "destructive_foreground": "#ffffff",
+      "border": "#c9cdd6",
+      "input": "#c9cdd6",
+      "ring": "#1a8a6e"
+    },
+    "radius": {
+      "md": 6
+    },
+    "typography": {
+      "sans": "ZedMono Nerd Font Mono",
+      "mono": "ZedMono Nerd Font Mono"
+    }
+  }
+}

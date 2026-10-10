@@ -81,7 +81,32 @@ task export:jsonl       # Corpus + embeddings as JSONL for external search
 task embed              # Embed stdin queries with the trained checkpoint
 task migrate:mpk        # Convert legacy burn 0.21 .mpk checkpoints to safetensors
 task inspect            # Corpus statistics
+task gui                # Legal Chat GUI (debug build)
+task gui:run            # Legal Chat GUI (release binary)
+task gui:bundle         # Package dist/LegalChat.app (icon + fonts)
+task chat:e2e           # End-to-end chat turn against the real corpus
 ```
+
+### Legal Chat GUI
+
+A native retrieval chat over the corpus (`crates/chat-gui`, GPUI) — the Rust
+port of the Go demo's Legal Chat page. Each turn extracts content terms from
+the question, takes the documents matching all of them from legal-ko's
+full-text index, and answers with the nearest passages by cosine against the
+trained checkpoint — all in-process: no subprocesses, no DuckDB, no index to
+build. When the corpus has nothing on the question, the reply is honestly
+empty rather than five strangers.
+
+```bash
+task gui                # debug window
+task gui:run            # release window
+task gui:bundle         # dist/LegalChat.app with icon and bundled fonts
+```
+
+Chrome renders in ZedMono Nerd Font Mono, content (questions, titles,
+snippets, input) in D2Coding — both ship in `crates/chat-gui/assets/fonts/`
+and in the bundle; `task gui:fonts` installs them for dev runs. See
+`docs/rationale/0005_chat_gui.md`.
 
 ### Architecture
 
@@ -98,6 +123,9 @@ src/
   model.rs     — Transformer encoder embedding model (384 dims, L2-normalized)
   tokenize.rs  — BPE tokenizer training/loading and fixed-length encoding
   training.rs  — Burn training loop, checkpointing, vec0 export
+crates/
+  chat-core/   — ChatService: in-process embed + vec0 KNN, app-owned index
+  chat-gui/    — GPUI chat app (conversation, passage cards, input, states)
 ```
 
 ### Hardware

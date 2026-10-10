@@ -313,8 +313,9 @@ pub fn snippet_of(collection: &str, doc: &str) -> String {
 /// body_after_frontmatter drops the YAML frontmatter block, which is
 /// indexing metadata (일련번호, 출처) rather than anything a reader asked
 /// the search for, and the first heading, which repeats the title the
-/// record already carries.
-fn body_after_frontmatter(doc: &str) -> String {
+/// record already carries. Public because the chat GUI shows whole documents
+/// through it.
+pub fn body_after_frontmatter(doc: &str) -> String {
     let body = if let Some(rest) = doc.strip_prefix("---") {
         match rest.find("\n---") {
             Some(end) => rest[end + 4..].trim(),

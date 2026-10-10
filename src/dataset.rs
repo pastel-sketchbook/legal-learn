@@ -70,6 +70,12 @@ impl PairBatcher {
     }
 }
 
+impl Default for PairBatcher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Batcher<TokenizedPair, TrainingBatch> for PairBatcher {
     fn batch(&self, items: Vec<TokenizedPair>, device: &Device) -> TrainingBatch {
         let batch_size = items.len();
