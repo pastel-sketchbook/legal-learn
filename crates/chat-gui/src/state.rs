@@ -126,7 +126,7 @@ impl ChatView {
                 format!("{home}/projects/pastel-projects/legal-ko/.qmd/data.db")
             }),
             checkpoint_dir: args.checkpoint.unwrap_or_else(|| {
-                format!("{home}/projects/pastel-projects/legal-learn/checkpoints/distilled-mid")
+                format!("{home}/projects/pastel-projects/legal-learn/checkpoints/distilled-v2-500")
             }),
             small: args.small,
             model_name: "legal-learn-v1".to_string(),

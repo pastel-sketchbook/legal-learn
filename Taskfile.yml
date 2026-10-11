@@ -264,7 +264,7 @@ tasks:
   chat:e2e:
     desc: End-to-end chat turn against the real corpus and checkpoint
     cmds:
-      - LEGAL_LEARN_DB="{{.LEGAL_QMD_DB}}" LEGAL_LEARN_CHECKPOINT="{{.CHECKPOINT_DIR}}/distilled-mid" cargo test --release -p chat-core -- --ignored --nocapture {{.CLI_ARGS}}
+      - LEGAL_LEARN_DB="{{.LEGAL_QMD_DB}}" LEGAL_LEARN_CHECKPOINT="{{.CHECKPOINT_DIR}}/distilled-v2-500" cargo test --release -p chat-core -- --ignored --nocapture {{.CLI_ARGS}}
 
   clean:
     desc: Remove build artifacts

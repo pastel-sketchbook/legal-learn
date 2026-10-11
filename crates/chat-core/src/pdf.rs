@@ -462,6 +462,14 @@ mod tests {
     }
 
     #[test]
+    fn fourth_level_heading_renders() {
+        assert_eq!(markdown_to_typst("#### Fourth"), "==== Fourth\n");
+        let pdf = render_pdf("law", "Heading Test", "# L1\n\n#### L4\n\nBody.", &[])
+            .expect("rendering PDF with h4");
+        assert!(pdf.starts_with(b"%PDF"));
+    }
+
+    #[test]
     fn paragraph_preserved() {
         let input = "Line one\n\nLine two";
         let output = markdown_to_typst(input);

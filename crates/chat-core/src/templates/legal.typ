@@ -50,6 +50,12 @@
   v(3pt)
 }
 
+#show heading.where(level: 4): it => {
+  v(6pt)
+  text(size: 10.5pt, weight: "bold")[#it.body]
+  v(2pt)
+}
+
 // ── Cover header ────────────────────────────────────────────────────────
 
 #let subtitle = if data.doc_type == "law" {
