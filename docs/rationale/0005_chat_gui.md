@@ -77,13 +77,12 @@ the seam: Burn inference, rusqlite, and sqlite-vec all link in-process.
 - **Checkpoint/index pairing is by convention.** The stored vectors do not
   record which checkpoint produced them (adding that would mean a schema
   change to the sibling database), so the GUI default, the eval default, and
-  the export source must all agree: `checkpoints/distilled-mid`, which is
-  also what last populated `content_vectors`. A query embedded by any other
-  checkpoint lands in a different space and every similarity becomes noise —
-  silently, with plausible-looking rows.
-- **distilled-mid barely discriminates.** Stored vectors sit in a ~10° cone
-  (pairwise cosine min 0.9837 over 200 samples); on-topic and off-topic
-  queries both score ~0.999. `distilled-mid2` (Oct 8, burn-native `.bpk`)
-  spreads slightly wider (0.9789 vs 0.9687 on the same two probes) but was
-  never exported, so it is not the default. The e2e pins ordering stability
-  and prints both probes so a better checkpoint's improvement shows up.
+  the export source must agree.
+- **Shipped: distilled-v2-500 (Oct 2026).** Distilled from EmbeddingGemma 2
+  Q8_0 (`task: search result | query:` prefix, 768→384 re-normalized) on 931
+  teacher texts. Eval n=200: MRR 0.123 (v1-mid: 0.061), recall@1 3.5%
+  (0.5%), recall@10 32% (17.5%), anisotropy 0.9897 (0.9990). More 7k-teacher
+  training overfit the MSE proxy (MRR decaying 0.092 → 0.030 across epochs),
+  so scale is not the lever — recipe is. GUI default and `legal-learn-v1`
+  namespace now serve v2-500; chat e2e holds 5/5 topicality in the new space
+  with similarities at 87–91% (real spread at last).
