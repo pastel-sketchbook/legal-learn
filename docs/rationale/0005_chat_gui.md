@@ -45,6 +45,14 @@ the seam: Burn inference, rusqlite, and sqlite-vec all link in-process.
   (fetched by hash via `ChatService::document_text`, frontmatter dropped);
   clicks fold back through the view entity since the render closure holds no
   Context, and expanding remeasures the list without moving the viewport.
+- **Licensing (MIT repo):** no GPL/AGPL anywhere in the macOS link tree
+  (verified by `scripts/third-party-notices.py`, which inventories all 508
+  linked crates from `cargo tree`); OFL texts ship beside the bundled fonts
+  (OFL condition 2), Apache/MPL texts plus the inventory and the MIT LICENSE
+  travel in the bundle; the legal-ko Typst port is same-holder MIT with
+  attribution. `task licenses` regenerates the inventory when Cargo.lock
+  changes. Teacher-data note: v2 teachers come from Apache-2.0-licensed
+  EmbeddingGemma 2; the retired v1 lineage (Gemma ToU) never ships.
 - **PDF export:** per-card PDF button renders the whole document through the
   Typst pipeline ported from legal-ko's TUI (`chat-core/src/pdf.rs`, same
   converter and template, footer rebranded; system fonts cached per process)

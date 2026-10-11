@@ -246,6 +246,11 @@ tasks:
       - cp -n crates/chat-gui/assets/fonts/*.ttf "$HOME/Library/Fonts/"
       - echo "Fonts installed (existing files kept)"
 
+  licenses:
+    desc: Regenerate the third-party notices inventory (run when Cargo.lock changes)
+    cmds:
+      - uv run scripts/third-party-notices.py > crates/chat-gui/assets/THIRD-PARTY-NOTICES.md
+
   gui:bundle:
     desc: Package dist/LegalChat.app (macOS bundle with icon and fonts)
     deps: [gui:build, gui:icon]
