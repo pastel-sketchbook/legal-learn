@@ -213,7 +213,7 @@ pub fn export(db_path: &str, checkpoint_dir: &str, small: bool) -> Result<()> {
     );
 
     let model_name = "legal-learn-v1";
-    let now = chrono::Utc::now().to_rfc3339();
+    let now = jiff::Timestamp::now().to_string();
 
     // Clear old embeddings from this model
     conn.execute("DELETE FROM content_vectors WHERE model = ?1", [model_name])?;

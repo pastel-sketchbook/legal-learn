@@ -4,10 +4,10 @@
 # ///
 """Generate the third-party notices inventory for the LegalChat bundle.
 
-Reads `cargo tree` for the macOS target (exactly what links into the
-binary — wasm/windows-only crates never appear) and resolves each license
-from the vendored registry sources. Our own workspace crates are MIT, same
-as the repository LICENSE.
+Reads `cargo tree` for every workspace binary on the macOS target (normal
+and build edges — exactly what can link into LegalChat; wasm/windows-only
+crates never appear) and resolves each license from the vendored registry
+sources. Our own workspace crates are MIT, same as the repository LICENSE.
 
 Usage: scripts/third-party-notices.py > crates/chat-gui/assets/THIRD-PARTY-NOTICES.md
 (also via `task licenses`). Regenerate whenever Cargo.lock changes.
@@ -31,8 +31,8 @@ WORKSPACE_CRATES = {"legal-learn", "chat-core", "chat-gui"}
 
 def tree_packages() -> list[tuple[str, str]]:
     out = subprocess.run(
-        ["cargo", "tree", "--target", "aarch64-apple-darwin", "--offline",
-         "--prefix", "none"],
+        ["cargo", "tree", "--workspace", "--target", "aarch64-apple-darwin",
+         "--edges", "normal,build", "--offline", "--prefix", "none"],
         capture_output=True,
         text=True,
         check=True,
@@ -73,8 +73,8 @@ def main() -> None:
     print("# Third-party notices — LegalChat")
     print()
     print(
-        "Inventory of crates linked into the macOS binary "
-        "(`cargo tree --target aarch64-apple-darwin`), with SPDX license "
+        "Inventory of crates linked into the macOS binaries "
+        "(`cargo tree --workspace --target aarch64-apple-darwin --edges normal,build`), with SPDX license "
         "expressions as declared upstream. No GPL/AGPL/LGPL-only code: "
         "everything is permissive (MIT/Apache-2.0/BSD/ISC/Zlib/Unlicense/CC0) "
         "or MPL-2.0 file-level copyleft used unmodified in a larger work. "

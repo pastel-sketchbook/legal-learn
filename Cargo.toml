@@ -1,8 +1,8 @@
 [package]
 name = "legal-learn"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
-rust-version = "1.95"
+rust-version = "1.100.0"
 
 [dependencies]
 anyhow = "1.0.104"
@@ -13,7 +13,7 @@ anyhow = "1.0.104"
 # .mpk checkpoints migrated through burn-store.
 burn = { version = "0.22.0", features = ["train", "wgpu", "safetensors"] }
 burn-dataset = "0.22.0"
-chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
+jiff = { version = "1.0.2", default-features = false, features = ["std"] }
 clap = { version = "4.6.5", features = ["derive"] }
 # burn-dataset 0.22 no longer depends on rusqlite (SQLite datasets moved to
 # turso), so this pin is now a plain stability choice rather than a conflict
