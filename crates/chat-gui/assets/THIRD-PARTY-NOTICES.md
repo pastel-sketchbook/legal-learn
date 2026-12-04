@@ -410,7 +410,7 @@ Packages: 870
 | itertools | 0.14.0 | MIT OR Apache-2.0 |
 | itertools | 0.15.0 | MIT OR Apache-2.0 |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
-| jiff | 1.0.2 | Unlicense OR MIT |
+| jiff | 1.1.0 | Unlicense OR MIT |
 | jiff-core | 1.1.0 | Unlicense OR MIT |
 | kamadak-exif | 0.6.2 | BSD-2-Clause |
 | kasuari | 0.4.13 | MIT OR Apache-2.0 |
