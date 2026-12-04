@@ -54,7 +54,7 @@ the seam: Burn inference, rusqlite, and sqlite-vec all link in-process.
   clicks fold back through the view entity since the render closure holds no
   Context, and expanding remeasures the list without moving the viewport.
 - **Licensing (MIT repo):** no GPL/AGPL anywhere in the macOS link tree
-  (verified by `scripts/third-party-notices.py`, which inventories all 869
+  (verified by `scripts/third-party-notices.py`, which inventories all 870
   linked crates across the workspace from `cargo tree --workspace`); OFL
   texts ship beside the bundled fonts
   (OFL condition 2), Apache/MPL texts plus the inventory and the MIT LICENSE
@@ -86,8 +86,8 @@ the seam: Burn inference, rusqlite, and sqlite-vec all link in-process.
   with stderr progress); later launches reuse the file.
 - `cargo build` / `cargo test` at the root now cover all three crates;
   `task gui`, `gui:run`, `gui:bundle`, `chat:e2e` are the GUI flows.
-- gpui-kit tracks the gpui-pre snapshot channel at `0.11.0` (gpui-pre
-  0.3.14). Its caret requirements have broken downstream builds before, so
+- gpui-kit tracks the gpui-pre snapshot channel at `0.12.0` (gpui-pre
+  0.3.15). Its caret requirements have broken downstream builds before, so
   bump it in lockstep and let the lockfile pin the snapshot.
 
 ## Known limits

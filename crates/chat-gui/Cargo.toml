@@ -1,6 +1,6 @@
 [package]
 name = "chat-gui"
-version = "0.2.1"
+version = "0.2.2"
 edition = "2024"
 rust-version = "1.95"
 
@@ -10,7 +10,7 @@ chat-core = { path = "../chat-core" }
 clap = { version = "4.6.5", features = ["derive"] }
 # gpui-kit follows the gpui-pre snapshot channel; keep it in lockstep with
 # the gpui-pre crates it pulls in (caret drift has broken builds before).
-gpui-kit = "0.11.0"
+gpui-kit = "0.12.0"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
