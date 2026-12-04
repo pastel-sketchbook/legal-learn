@@ -129,6 +129,14 @@ impl ChatService {
             None => RetrievalConfig::embedded()?,
         };
 
+        // Exact-token view over the FTS index. Compound segmentation needs
+        // to know whether a candidate part is a real corpus token (전세 is,
+        // 전세보 is not); prefix matching alone cannot answer that.
+        conn.execute_batch(
+            "CREATE VIRTUAL TABLE temp.fts_vocab USING fts5vocab('main', 'documents_fts', 'row');",
+        )
+        .context("creating FTS vocabulary view")?;
+
         tracing::info!(
             model = %cfg.model_name,
             checkpoint = %cfg.checkpoint_dir,
@@ -164,6 +172,7 @@ impl ChatService {
                 passages: Vec::new(),
             });
         }
+        let terms = self.expand_terms(terms)?;
 
         let flat = inference::encode_texts(
             &self.loaded.model,
@@ -192,6 +201,90 @@ impl ChatService {
         })
     }
 
+    /// Split query terms that match nothing into known vocabulary parts.
+    ///
+    /// Korean compounds arrive unspaced ("전세보호대책"), but FTS tokenizes
+    /// on whitespace: the whole compound matches nothing, and the OR
+    /// fallback would then answer on the generic "법령" alone. For each
+    /// zero-hit term, greedily take the longest exact corpus tokens
+    /// (전세 + 보호대책). Terms that cannot be segmented stay whole, so the
+    /// reply is honestly empty instead of noisy.
+    fn expand_terms(&self, terms: Vec<String>) -> Result<Vec<String>> {
+        let mut out = Vec::new();
+        for term in terms {
+            if self.fts_has_prefix(&term)? {
+                push_unique(&mut out, term);
+                continue;
+            }
+            match Self::segment_compound(&term, |candidate| self.fts_has_exact(candidate))? {
+                Some(parts) => {
+                    tracing::info!(term = %term, parts = ?parts, "segmented compound term");
+                    for part in parts {
+                        push_unique(&mut out, part);
+                    }
+                }
+                None => push_unique(&mut out, term),
+            }
+        }
+        Ok(out)
+    }
+
+    /// Does the FTS index hold any token starting with `term`?
+    fn fts_has_prefix(&self, term: &str) -> Result<bool> {
+        let query = retrieval::build_fts_query(&[term.to_string()], false);
+        let mut stmt = self
+            .conn
+            .prepare("SELECT 1 FROM documents_fts WHERE documents_fts MATCH ?1 LIMIT 1")
+            .context("preparing FTS existence check")?;
+        stmt.exists(rusqlite::params![query])
+            .context("checking FTS term")
+    }
+
+    /// Is `term` itself a token in the corpus vocabulary?
+    fn fts_has_exact(&self, term: &str) -> Result<bool> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT 1 FROM temp.fts_vocab WHERE term = ?1 LIMIT 1")
+            .context("preparing vocabulary check")?;
+        stmt.exists(rusqlite::params![term])
+            .context("checking vocabulary term")
+    }
+
+    /// Greedy longest-match segmentation against exact corpus tokens.
+    ///
+    /// `None` means the term is not safely splittable; callers keep it whole.
+    fn segment_compound<F>(term: &str, mut known: F) -> Result<Option<Vec<String>>>
+    where
+        F: FnMut(&str) -> Result<bool>,
+    {
+        let chars: Vec<char> = term.chars().collect();
+        if chars.len() < 4 {
+            return Ok(None);
+        }
+        let mut parts = Vec::new();
+        let mut start = 0;
+        while start < chars.len() {
+            let remaining = chars.len() - start;
+            if remaining < 2 {
+                return Ok(None);
+            }
+            let mut found = None;
+            for len in (2..=remaining).rev() {
+                let candidate: String = chars[start..start + len].iter().collect();
+                if known(&candidate)? {
+                    found = Some(len);
+                    break;
+                }
+            }
+            let Some(len) = found else {
+                return Ok(None);
+            };
+            parts.push(chars[start..start + len].iter().collect());
+            start += len;
+        }
+        Ok((parts.len() > 1).then_some(parts))
+    }
+
     /// Rank FTS candidates by fusing BM25 order with cosine order (RRF).
     ///
     /// AND-first: documents matching every term are the tight topical set,
@@ -208,10 +301,23 @@ impl ChatService {
     fn search(&self, query_vec: &[f32], terms: &[String], k: usize) -> Result<Vec<Passage>> {
         const FETCH: usize = 500;
 
+        let specific: Vec<String> = terms
+            .iter()
+            .filter(|t| !self.retrieval.generic_terms.iter().any(|g| g == *t))
+            .cloned()
+            .collect();
+
         let mut candidates = self.fts_hashes(&retrieval::build_fts_query(terms, false), FETCH)?;
         if self.vectors_for(&candidates)?.len() < k {
+            // Generic words are context, not filters: when a specific term
+            // exists, never let the OR fallback answer on 법령 alone.
+            let fallback: &[String] = if specific.is_empty() {
+                terms
+            } else {
+                &specific
+            };
             let mut seen: HashSet<String> = candidates.iter().cloned().collect();
-            for hash in self.fts_hashes(&retrieval::build_fts_query(terms, true), FETCH)? {
+            for hash in self.fts_hashes(&retrieval::build_fts_query(fallback, true), FETCH)? {
                 if seen.insert(hash.clone()) {
                     candidates.push(hash);
                 }
@@ -455,6 +561,13 @@ fn cosine(a: &[f32], b: &[f32]) -> f64 {
     (dot / (na.sqrt() * nb.sqrt())).clamp(-1.0, 1.0)
 }
 
+/// Append `term` unless it is already present, preserving query order.
+fn push_unique(out: &mut Vec<String>, term: String) {
+    if !out.iter().any(|t| t == &term) {
+        out.push(term);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -472,6 +585,37 @@ mod tests {
         .with_defaults();
         assert_eq!(cfg.model_name, "legal-learn-v1");
         assert_eq!(cfg.top_k, 5);
+    }
+
+    #[test]
+    fn compound_segments_into_exact_tokens() {
+        let vocab = ["전세", "보호대책", "법령"];
+        let parts = ChatService::segment_compound("전세보호대책", |t| Ok(vocab.contains(&t)))
+            .expect("segmentation");
+        assert_eq!(
+            parts,
+            Some(vec!["전세".to_string(), "보호대책".to_string()])
+        );
+    }
+
+    #[test]
+    fn compound_ignores_prefix_noise() {
+        // "전세보" prefixes 전세보증금 in the corpus but is not a token;
+        // segmentation must not cut there.
+        let vocab = ["전세", "보호대책"];
+        let parts = ChatService::segment_compound("전세보호대책", |t| Ok(vocab.contains(&t)))
+            .expect("segmentation");
+        assert_eq!(
+            parts,
+            Some(vec!["전세".to_string(), "보호대책".to_string()])
+        );
+    }
+
+    #[test]
+    fn unsegmentable_compound_stays_whole() {
+        let parts =
+            ChatService::segment_compound("전세보호대책", |_| Ok(false)).expect("segmentation");
+        assert_eq!(parts, None);
     }
 
     #[test]
@@ -692,6 +836,49 @@ mod tests {
         assert!(
             venture_topical >= 2,
             "venture replies drifted off the question's terms"
+        );
+
+        // Regression: an unspaced compound must segment against the corpus
+        // vocabulary, and the generic 법령 must not answer alone.
+        let jeonse = service
+            .ask("전세보호대책 법령을 찾아줘")
+            .expect("asking jeonse");
+        for (i, p) in jeonse.passages.iter().enumerate() {
+            eprintln!(
+                "jeonse {}. [{:.1}%] {} ({})",
+                i + 1,
+                100.0 * p.similarity,
+                truncate_chars(&p.title, 60),
+                p.collection
+            );
+        }
+        assert!(
+            jeonse.terms.contains(&"전세".to_string()),
+            "compound should segment into 전세: {:?}",
+            jeonse.terms
+        );
+        assert!(
+            jeonse.terms.contains(&"보호대책".to_string()),
+            "compound should segment into 보호대책: {:?}",
+            jeonse.terms
+        );
+        let jeonse_topical = jeonse
+            .passages
+            .iter()
+            .filter(|p| {
+                ["전세", "보호", "대책", "피해"]
+                    .iter()
+                    .any(|t| p.title.contains(t) || p.snippet.contains(t))
+            })
+            .count();
+        eprintln!("jeonse topical: {jeonse_topical}/{}", jeonse.passages.len());
+        assert!(
+            jeonse_topical >= 3,
+            "jeonse replies drifted off the question's terms"
+        );
+        assert!(
+            !jeonse.passages.iter().any(|p| p.title.contains("법제업무")),
+            "generic 법령 must not answer alone"
         );
     }
 

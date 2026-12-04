@@ -32,6 +32,13 @@
     "수",
     "등",
 ],
+// Document-type words: they describe the kind of answer, not its topic.
+// Kept in the AND query for precision, but the OR fallback ignores them
+// whenever a specific term exists (otherwise 법령 alone returns every law).
+generic_terms: [
+    "법령",
+    "법률",
+],
 // Trailing single-syllable particles stripped from eojeols before matching:
 // 분쟁에 → 분쟁 (which then also matches 분쟁의). Only applied while the
 // token stays ≥ 2 syllables, so real words are never eaten (사과 stays 사과).

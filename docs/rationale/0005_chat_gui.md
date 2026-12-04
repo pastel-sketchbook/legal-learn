@@ -32,6 +32,14 @@ the seam: Burn inference, rusqlite, and sqlite-vec all link in-process.
   returns confident noise (theft cases for a deposit question). Candidate
   quality is everything in that space, and the full-text index provides it;
   vectors only order within an already-topical set.
+- **Unspaced compounds and generic words.** Korean questions concatenate
+  words (전세보호대책), but FTS tokenizes on whitespace: the whole compound
+  matched nothing and the OR fallback answered on 법령 alone — 92k
+  documents, all off-topic. Zero-hit terms are now segmented against the
+  exact FTS vocabulary (`temp.fts_vocab`, greedy longest match):
+  전세보호대책 → 전세 + 보호대책. `generic_terms` in `retrieval.ron`
+  (법령, 법률) stay in the AND query but are excluded from the OR fallback
+  whenever a specific term exists.
 - **Kept from the Go design:** the dim gate (stored width checked against
   `EMBED_DIM` at open, query width per turn), nearest-first dedup by hash,
   honest states (starting / ready / failed) and honest empty replies, failed

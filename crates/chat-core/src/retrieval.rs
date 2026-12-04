@@ -16,9 +16,14 @@ use anyhow::{Context, Result};
 ///   would zero out an AND query.
 /// - `trailing_particles`: single syllables stripped from the end of longer
 ///   eojeols before matching (분쟁에 → 분쟁, which then also matches 분쟁의).
+/// - `generic_terms`: document-type words (법령, 법률) that describe the kind
+///   of answer rather than its topic. They stay in the AND query but never
+///   drive the OR fallback while a specific term exists.
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct RetrievalConfig {
     pub stopwords: Vec<String>,
+    #[serde(default)]
+    pub generic_terms: Vec<String>,
     pub trailing_particles: Vec<char>,
 }
 
@@ -156,6 +161,7 @@ mod tests {
     fn embedded_config_loads() {
         let config = test_config();
         assert!(config.stopwords.contains(&"보여줘".to_string()));
+        assert!(config.generic_terms.contains(&"법령".to_string()));
         assert!(config.trailing_particles.contains(&'에'));
     }
 
@@ -246,6 +252,8 @@ mod tests {
         let path = dir.join("retrieval.ron");
         std::fs::write(&path, "(stopwords: [\"전세\"], trailing_particles: [])").unwrap();
         let config = RetrievalConfig::load(path.to_str().unwrap()).unwrap();
+        // Missing generic_terms defaults to empty rather than failing.
+        assert!(config.generic_terms.is_empty());
         // 전세 is now a stopword: the term vanishes.
         assert_eq!(
             content_terms("전세금 반환", &config),
